@@ -1,0 +1,6 @@
+{
+  "name": "SiteRun",
+  "description": "Mobile-first, offline-friendly construction superintendent planner for active projects, bottlenecks, and rolling 14-day schedules.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
