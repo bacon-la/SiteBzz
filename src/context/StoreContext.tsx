@@ -9,8 +9,12 @@ import {
   DOC_TYPES,
   DocType,
   ExportPayload,
+  ITEM_STAGES,
+  ITEM_STATUSES,
+  ITEM_TYPES,
   ItemStage,
   ItemStatus,
+  ItemType,
   Project,
   ProjectDocument,
   ThemeMode,
@@ -107,6 +111,156 @@ function readStoredArray<T>(key: string): T[] | null {
   }
 }
 
+function normalizeProjects(raw: unknown[] | null): Project[] {
+  if (!Array.isArray(raw)) return DEFAULT_PROJECTS;
+  const cleaned: Project[] = [];
+  for (let idx = 0; idx < raw.length; idx++) {
+    const entry = raw[idx];
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+    const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id : generateId('proj');
+    const name =
+      typeof obj.name === 'string' && obj.name.trim()
+        ? obj.name.trim()
+        : `Project ${idx + 1}`;
+    const shortCode =
+      typeof obj.short_code === 'string' && obj.short_code.trim()
+        ? obj.short_code.trim().toUpperCase().slice(0, 6)
+        : `P${idx + 1}`;
+    cleaned.push({ id, name, short_code: shortCode });
+  }
+  return cleaned.length > 0 ? cleaned : DEFAULT_PROJECTS;
+}
+
+function normalizeTrades(raw: unknown[] | null): Trade[] {
+  if (!Array.isArray(raw)) return DEFAULT_TRADES;
+  const cleaned: Trade[] = [];
+  for (let idx = 0; idx < raw.length; idx++) {
+    const entry = raw[idx];
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+    const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id : generateId('trade');
+    const name =
+      typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : `Trade ${idx + 1}`;
+    const color =
+      typeof obj.color === 'string' && obj.color.trim() ? obj.color.trim() : '#475569';
+    cleaned.push({ id, name, color });
+  }
+  return cleaned.length > 0 ? cleaned : DEFAULT_TRADES;
+}
+
+function normalizeItems(
+  raw: unknown[] | null,
+  projects: Project[],
+  trades: Trade[]
+): WorkItem[] {
+  if (!Array.isArray(raw)) return [];
+  const fallbackProjectId = projects[0]?.id ?? DEFAULT_PROJECTS[0].id;
+  const fallbackTradeId = trades[0]?.id ?? DEFAULT_TRADES[0].id;
+  const nowIso = new Date().toISOString();
+  const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+
+  const cleaned: WorkItem[] = [];
+  for (let idx = 0; idx < raw.length; idx++) {
+    const entry = raw[idx];
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+    const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id : generateId('item');
+    const rawDate =
+      typeof obj.scheduled_date === 'string' && datePattern.test(obj.scheduled_date)
+        ? obj.scheduled_date
+        : null;
+    const rawStage = ITEM_STAGES.includes(obj.stage as ItemStage)
+      ? (obj.stage as ItemStage)
+      : 'none';
+    const stage: ItemStage = rawDate
+      ? 'scheduled'
+      : rawStage === 'scheduled'
+      ? 'planned'
+      : rawStage;
+    const dependsOn = Array.isArray(obj.depends_on)
+      ? obj.depends_on.filter((dep): dep is string => typeof dep === 'string' && dep !== id)
+      : [];
+
+    cleaned.push({
+      id,
+      project_id:
+        typeof obj.project_id === 'string' && obj.project_id.trim()
+          ? obj.project_id
+          : fallbackProjectId,
+      trade_id:
+        typeof obj.trade_id === 'string' && obj.trade_id.trim()
+          ? obj.trade_id
+          : fallbackTradeId,
+      title:
+        typeof obj.title === 'string' && obj.title.trim() ? obj.title.trim() : 'Untitled Item',
+      type: ITEM_TYPES.includes(obj.type as ItemType) ? (obj.type as ItemType) : 'Task',
+      status: ITEM_STATUSES.includes(obj.status as ItemStatus)
+        ? (obj.status as ItemStatus)
+        : 'Action',
+      stage,
+      scheduled_date: stage === 'scheduled' ? rawDate : null,
+      sort_order:
+        typeof obj.sort_order === 'number' && Number.isFinite(obj.sort_order)
+          ? obj.sort_order
+          : idx + 1,
+      depends_on: dependsOn,
+      note: typeof obj.note === 'string' ? obj.note : '',
+      created_at:
+        typeof obj.created_at === 'string' && obj.created_at ? obj.created_at : nowIso,
+      status_updated_at:
+        typeof obj.status_updated_at === 'string' && obj.status_updated_at
+          ? obj.status_updated_at
+          : nowIso,
+    });
+  }
+  return cleaned;
+}
+
+function normalizeDocuments(
+  raw: unknown[] | null,
+  projects: Project[],
+  trades: Trade[]
+): ProjectDocument[] {
+  if (!Array.isArray(raw)) return [];
+  const fallbackProjectId = projects[0]?.id ?? DEFAULT_PROJECTS[0].id;
+  const fallbackTradeId = trades[0]?.id ?? DEFAULT_TRADES[0].id;
+  const nowIso = new Date().toISOString();
+
+  const cleaned: ProjectDocument[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+    const safeUrl = sanitizeExternalUrl(String(obj.url ?? ''));
+    if (!safeUrl) continue;
+    const docType: DocType = DOC_TYPES.includes(obj.doc_type as DocType)
+      ? (obj.doc_type as DocType)
+      : 'Other';
+    cleaned.push({
+      id: typeof obj.id === 'string' && obj.id.trim() ? obj.id : generateId('doc'),
+      project_id:
+        typeof obj.project_id === 'string' && obj.project_id.trim()
+          ? obj.project_id
+          : fallbackProjectId,
+      trade_id:
+        typeof obj.trade_id === 'string' && obj.trade_id.trim()
+          ? obj.trade_id
+          : fallbackTradeId,
+      item_id: typeof obj.item_id === 'string' && obj.item_id.trim() ? obj.item_id : null,
+      title:
+        typeof obj.title === 'string' && obj.title.trim()
+          ? obj.title.trim()
+          : 'Untitled Document',
+      doc_type: docType,
+      url: safeUrl,
+      note: typeof obj.note === 'string' ? obj.note : '',
+      updated_at:
+        typeof obj.updated_at === 'string' && obj.updated_at ? obj.updated_at : nowIso,
+    });
+  }
+  return cleaned;
+}
+
 function readInitialState(): {
   projects: Project[];
   trades: Trade[];
@@ -134,16 +288,20 @@ function readInitialState(): {
     docsSeeded = false;
   }
 
-  const storedProjects = readStoredArray<Project>(STORAGE_KEYS.PROJECTS);
-  const storedTrades = readStoredArray<Trade>(STORAGE_KEYS.TRADES);
-  const storedItems = readStoredArray<WorkItem>(STORAGE_KEYS.ITEMS);
-  const storedDocuments = readStoredArray<ProjectDocument>(STORAGE_KEYS.DOCUMENTS);
+  const storedProjects = readStoredArray<unknown>(STORAGE_KEYS.PROJECTS);
+  const storedTrades = readStoredArray<unknown>(STORAGE_KEYS.TRADES);
+  const storedItems = readStoredArray<unknown>(STORAGE_KEYS.ITEMS);
+  const storedDocuments = readStoredArray<unknown>(STORAGE_KEYS.DOCUMENTS);
+
+  const projects = normalizeProjects(storedProjects);
+  const trades = normalizeTrades(storedTrades);
 
   if (!initialized && !storedItems) {
-    const projects = storedProjects && storedProjects.length > 0 ? storedProjects : DEFAULT_PROJECTS;
-    const trades = storedTrades && storedTrades.length > 0 ? storedTrades : DEFAULT_TRADES;
     const items = createSampleItems();
-    const documents = storedDocuments ?? createSampleDocuments();
+    const documents =
+      storedDocuments !== null
+        ? normalizeDocuments(storedDocuments, projects, trades)
+        : createSampleDocuments();
     try {
       localStorage.setItem(STORAGE_KEYS.PROJECTS, JSON.stringify(projects));
       localStorage.setItem(STORAGE_KEYS.TRADES, JSON.stringify(trades));
@@ -157,12 +315,10 @@ function readInitialState(): {
     return { projects, trades, items, documents, theme };
   }
 
-  const projects = storedProjects && storedProjects.length > 0 ? storedProjects : DEFAULT_PROJECTS;
-  const trades = storedTrades && storedTrades.length > 0 ? storedTrades : DEFAULT_TRADES;
-  const items = storedItems ?? [];
+  const items = normalizeItems(storedItems, projects, trades);
 
   // If upgrading an existing workspace that has never seeded sample documents, seed them once
-  let documents = storedDocuments ?? [];
+  let documents = normalizeDocuments(storedDocuments, projects, trades);
   if (!docsSeeded && storedDocuments === null) {
     const sampleDocs = createSampleDocuments().map((doc) => ({
       ...doc,
@@ -351,11 +507,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
         return prev
           .filter((i) => i.id !== id)
-          .map((i) =>
-            i.depends_on.includes(id)
-              ? { ...i, depends_on: i.depends_on.filter((depId) => depId !== id) }
-              : i
-          );
+          .map((i) => {
+            const deps = Array.isArray(i.depends_on) ? i.depends_on : [];
+            return deps.includes(id)
+              ? { ...i, depends_on: deps.filter((depId) => depId !== id) }
+              : i;
+          });
       });
       // Unlink any documents previously tied to this deleted item
       setDocuments((prev) =>
@@ -367,40 +524,61 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const markItemDone = useCallback(
     (id: string) => {
-      let previousStatus: ItemStatus = 'Action';
-      let previousUpdated = new Date().toISOString();
-      let title = '';
+      const target = items.find((i) => i.id === id);
+      if (!target || target.status === 'Done') return;
 
-      setItems((prev) => {
-        const target = prev.find((i) => i.id === id);
-        if (!target) return prev;
-        previousStatus = target.status;
-        previousUpdated = target.status_updated_at;
-        title = target.title;
-        return prev.map((i) =>
-          i.id === id
-            ? { ...i, status: 'Done', status_updated_at: new Date().toISOString() }
-            : i
+      const previousStatus = target.status;
+      const previousUpdated = target.status_updated_at;
+      const title = target.title;
+      const now = new Date().toISOString();
+
+      // Calculate downstream open items that depended on this item
+      const itemStatusMap = new Map<string, ItemStatus>();
+      for (const it of items) {
+        itemStatusMap.set(it.id, it.id === id ? 'Done' : it.status);
+      }
+
+      const dependentOpenItems = items.filter((it) => {
+        const deps = Array.isArray(it.depends_on) ? it.depends_on : [];
+        return it.id !== id && it.status !== 'Done' && deps.includes(id);
+      });
+      const newlyReadyCount = dependentOpenItems.filter((it) => {
+        const deps = Array.isArray(it.depends_on) ? it.depends_on : [];
+        return deps.every((depId) => {
+          const st = itemStatusMap.get(depId);
+          return !st || st === 'Done';
+        });
+      }).length;
+
+      setItems((prev) =>
+        prev.map((i) =>
+          i.id === id ? { ...i, status: 'Done', status_updated_at: now } : i
+        )
+      );
+
+      let toastMsg = `Completed "${title}"`;
+      if (newlyReadyCount > 0) {
+        toastMsg = `Completed — unblocked ${newlyReadyCount} item${newlyReadyCount === 1 ? '' : 's'}`;
+      } else if (dependentOpenItems.length > 0) {
+        toastMsg = `Completed — updated ${dependentOpenItems.length} dependent item${dependentOpenItems.length === 1 ? '' : 's'}`;
+      }
+
+      showToast(toastMsg, 'Undo', () => {
+        setItems((prev) =>
+          prev.map((i) =>
+            i.id === id
+              ? { ...i, status: previousStatus, status_updated_at: previousUpdated }
+              : i
+          )
         );
       });
-
-      if (title) {
-        showToast(`Completed "${title}"`, 'Undo', () => {
-          setItems((prev) =>
-            prev.map((i) =>
-              i.id === id
-                ? { ...i, status: previousStatus, status_updated_at: previousUpdated }
-                : i
-            )
-          );
-        });
-      }
     },
-    [showToast]
+    [items, showToast]
   );
 
   const restoreItem = useCallback(
     (id: string) => {
+      const target = items.find((i) => i.id === id);
       setItems((prev) =>
         prev.map((i) =>
           i.id === id
@@ -408,9 +586,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             : i
         )
       );
-      showToast('Restored item to Action');
+      showToast(target ? `Reopened "${target.title}"` : 'Reopened item to Action');
     },
-    [showToast]
+    [items, showToast]
   );
 
   const moveItemStatus = useCallback(
@@ -713,33 +891,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         };
       }
 
-      // Sanitize imported document links to block unsafe URI schemes
-      const rawDocs = Array.isArray(data.documents) ? data.documents : [];
-      const sanitizedDocs: ProjectDocument[] = [];
-      for (const candidate of rawDocs) {
-        if (!candidate || typeof candidate !== 'object') continue;
-        const safeUrl = sanitizeExternalUrl(String(candidate.url ?? ''));
-        if (!safeUrl) continue;
-        const docType: DocType = DOC_TYPES.includes(candidate.doc_type as DocType)
-          ? (candidate.doc_type as DocType)
-          : 'Other';
-        sanitizedDocs.push({
-          id: String(candidate.id || generateId('doc')),
-          project_id: String(candidate.project_id || data.projects[0].id),
-          trade_id: String(candidate.trade_id || data.trades[0].id),
-          item_id: candidate.item_id ? String(candidate.item_id) : null,
-          title: String(candidate.title || 'Untitled Document').trim(),
-          doc_type: docType,
-          url: safeUrl,
-          note: String(candidate.note ?? '').trim(),
-          updated_at: String(candidate.updated_at || new Date().toISOString()),
-        });
-      }
+      const cleanProjects = normalizeProjects(data.projects);
+      const cleanTrades = normalizeTrades(data.trades);
+      const cleanItems = normalizeItems(data.items, cleanProjects, cleanTrades);
+      const cleanDocs = normalizeDocuments(
+        Array.isArray(data.documents) ? data.documents : [],
+        cleanProjects,
+        cleanTrades
+      );
 
-      setProjects(data.projects);
-      setTrades(data.trades);
-      setItems(data.items);
-      setDocuments(sanitizedDocs);
+      setProjects(cleanProjects);
+      setTrades(cleanTrades);
+      setItems(cleanItems);
+      setDocuments(cleanDocs);
       try {
         localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
         localStorage.setItem(STORAGE_KEYS.DOCS_SEEDED, 'true');
@@ -747,7 +911,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         // ignore
       }
       showToast(
-        `Restored ${data.items.length} items & ${sanitizedDocs.length} docs from backup`
+        `Restored ${cleanItems.length} items & ${cleanDocs.length} docs from backup`
       );
       return { ok: true };
     },

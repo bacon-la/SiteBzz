@@ -21,13 +21,19 @@ export function addDaysToDateString(baseDateStr: string, offsetDays: number): st
 }
 
 export function parseLocalDate(dateStr: string): Date {
-  const [y, m, d] = dateStr.split('-').map(Number);
+  if (typeof dateStr !== 'string') return new Date(NaN);
+  const parts = dateStr.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) {
+    return new Date(NaN);
+  }
+  const [y, m, d] = parts;
   return new Date(y, m - 1, d);
 }
 
-export function formatShortDate(dateStr: string | null): string {
+export function formatShortDate(dateStr: string | null | undefined): string {
   if (!dateStr) return 'Unscheduled';
   const dt = parseLocalDate(dateStr);
+  if (Number.isNaN(dt.getTime())) return 'Unscheduled';
   return dt.toLocaleDateString(undefined, {
     month: 'short',
     day: 'numeric',

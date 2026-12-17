@@ -9,6 +9,7 @@ import {
   Link2,
   Lock,
   Plus,
+  RotateCcw,
   Trash2,
   Unlink,
   X,
@@ -55,6 +56,8 @@ export const ItemModal: React.FC<ItemModalProps> = ({
     addItem,
     updateItem,
     deleteItem,
+    markItemDone,
+    restoreItem,
     addDocument,
     linkDocumentToItem,
   } = useStore();
@@ -359,6 +362,37 @@ export const ItemModal: React.FC<ItemModalProps> = ({
             <X className="h-5 w-5" />
           </button>
         </div>
+
+        {/* Prominent Mark Complete / Reopen Action Strip */}
+        {editingItem && (
+          <div className="border-b border-slate-200 bg-slate-50 px-5 py-3 dark:border-[#334155] dark:bg-[#0f172a]/70">
+            {editingItem.status === 'Done' ? (
+              <button
+                type="button"
+                onClick={() => {
+                  restoreItem(editingItem.id);
+                  onClose();
+                }}
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#36784a] bg-[#36784a]/15 px-4 py-2.5 text-sm font-semibold text-[#36784a] transition-colors hover:bg-[#36784a]/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#36784a] dark:text-emerald-300"
+              >
+                <RotateCcw className="h-4 w-4" />
+                <span>Reopen Item</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  markItemDone(editingItem.id);
+                  onClose();
+                }}
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#36784a] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#2c633d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#36784a]"
+              >
+                <CheckCircle2 className="h-4 w-4 stroke-[2.25]" />
+                <span>Mark Complete</span>
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Scrollable Form Body */}
         <form id="item-entry-form" onSubmit={handleSubmit} className="flex-1 space-y-4 overflow-y-auto px-5 py-4">

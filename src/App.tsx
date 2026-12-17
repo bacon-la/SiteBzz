@@ -25,9 +25,7 @@ import { StoreProvider, useStore } from './context/StoreContext';
 import { useOnlineStatus, usePWAInstall } from './hooks/usePWAInstall';
 import { ItemStatus, MainTab, ProjectDocument, ScheduleSubView, WorkItem } from './types';
 
-const SAW_ANGLES = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
-
-const SawBladeLogo: React.FC<{ className?: string }> = ({ className = 'h-7 w-7' }) => (
+const CircularSawLogo: React.FC<{ className?: string }> = ({ className = 'h-8 w-8' }) => (
   <svg
     xmlns="http://www.w3.org/2000/svg"
     viewBox="0 0 512 512"
@@ -36,34 +34,56 @@ const SawBladeLogo: React.FC<{ className?: string }> = ({ className = 'h-7 w-7' 
   >
     <rect width="512" height="512" rx="112" fill="#36784a" />
     <g fill="#ffffff">
-      <circle cx="256" cy="256" r="148" />
-      {SAW_ANGLES.map((deg) => (
-        <polygon
-          key={`t-${deg}`}
-          points="244,110 254,68 272,76 286,114"
-          transform={`rotate(${deg} 256 256)`}
-        />
-      ))}
+      <circle cx="300" cy="272" r="102" />
+      <polygon points="282,372 304,396 314,373" transform="rotate(-48 300 272)" />
+      <polygon points="282,372 304,396 314,373" transform="rotate(-24 300 272)" />
+      <polygon points="282,372 304,396 314,373" transform="rotate(0 300 272)" />
+      <polygon points="282,372 304,396 314,373" transform="rotate(24 300 272)" />
+      <polygon points="282,372 304,396 314,373" transform="rotate(48 300 272)" />
     </g>
-    <g fill="#36784a">
-      {SAW_ANGLES.map((deg) => (
-        <circle
-          key={`g-${deg}`}
-          cx="242"
-          cy="106"
-          r="10"
-          transform={`rotate(${deg} 256 256)`}
-        />
-      ))}
-      <circle cx="256" cy="256" r="30" />
-    </g>
-    <g stroke="#36784a" strokeWidth="8" strokeLinecap="round" fill="none">
-      <circle cx="256" cy="256" r="68" />
-      <line x1="256" y1="130" x2="256" y2="162" transform="rotate(45 256 256)" />
-      <line x1="256" y1="130" x2="256" y2="162" transform="rotate(135 256 256)" />
-      <line x1="256" y1="130" x2="256" y2="162" transform="rotate(225 256 256)" />
-      <line x1="256" y1="130" x2="256" y2="162" transform="rotate(315 256 256)" />
-    </g>
+    <rect x="150" y="306" width="290" height="40" fill="#36784a" />
+    <path
+      d="M 250 166 L 216 140 Q 206 132 192 132 L 124 132 Q 92 132 86 168 L 80 232 Q 76 286 130 296 L 196 308 L 246 308 Z"
+      fill="#ffffff"
+    />
+    <line
+      x1="340"
+      y1="172"
+      x2="368"
+      y2="142"
+      stroke="#ffffff"
+      strokeWidth="28"
+      strokeLinecap="round"
+    />
+    <path d="M 183.4 308 A 122 122 0 1 1 416.6 308 Z" fill="#ffffff" />
+    <path
+      d="M 120 174 Q 120 164 132 164 L 182 164 Q 196 164 190 178 L 168 242 Q 162 256 146 256 L 124 256 Q 110 256 112 240 Z"
+      fill="#36784a"
+    />
+    <rect x="150" y="160" width="14" height="28" rx="6" fill="#ffffff" />
+    <path
+      d="M 230 172 A 122 122 0 0 0 183.4 308"
+      stroke="#36784a"
+      strokeWidth="8"
+      strokeLinecap="round"
+      fill="none"
+    />
+    <path
+      d="M 330 190 A 88 88 0 0 1 384 249"
+      stroke="#36784a"
+      strokeWidth="10"
+      strokeLinecap="round"
+      fill="none"
+    />
+    <circle cx="300" cy="272" r="15" fill="#36784a" />
+    <path
+      d="M 90 328 L 398 328 Q 422 328 436 296"
+      stroke="#ffffff"
+      strokeWidth="20"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      fill="none"
+    />
   </svg>
 );
 
@@ -240,7 +260,7 @@ function SiteBzzShell() {
       {/* DESKTOP SIDEBAR */}
       <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-dvh lg:w-64 lg:shrink-0 lg:flex-col lg:border-r lg:border-slate-200 lg:bg-white lg:dark:border-[#334155] lg:dark:bg-[#1e293b]/80">
         <div className="flex h-16 items-center gap-2.5 px-5">
-          <SawBladeLogo className="h-7 w-7" />
+          <CircularSawLogo className="h-8 w-8" />
           <span className="whitespace-nowrap text-lg font-bold tracking-tight text-slate-900 dark:text-[#f8fafc]">
             SiteBzz
           </span>
@@ -335,7 +355,7 @@ function SiteBzzShell() {
             {/* Mobile Brand + Settings + Persistent + Add Item Row */}
             <div className="mb-2 flex items-center justify-between gap-2 lg:hidden">
               <div className="flex items-center gap-2">
-                <SawBladeLogo className="h-7 w-7" />
+                <CircularSawLogo className="h-8 w-8" />
                 <span className="whitespace-nowrap text-base font-bold tracking-tight text-slate-900 dark:text-[#f8fafc]">
                   SiteBzz
                 </span>

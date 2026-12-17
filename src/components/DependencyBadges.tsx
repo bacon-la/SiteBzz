@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Lock } from 'lucide-react';
+import { AlertTriangle, Check, CheckCircle2, ChevronDown, ChevronUp, Lock } from 'lucide-react';
+import { useStore } from '../context/StoreContext';
 import { DependencyEvaluation, WorkItem } from '../types';
 import { formatShortDate } from '../utils/dates';
 
@@ -14,6 +15,7 @@ export const DependencyBadges: React.FC<DependencyBadgesProps> = ({
   onSelectBlocker,
   compact = false,
 }) => {
+  const { markItemDone } = useStore();
   const [expanded, setExpanded] = useState(false);
 
   if (!evaluation.hasDependencies) {
@@ -74,16 +76,31 @@ export const DependencyBadges: React.FC<DependencyBadgesProps> = ({
             </div>
           )}
 
-          <div className="mb-1.5 text-[11px] font-semibold text-slate-500 dark:text-[#94a3b8]">
-            Open blockers ({evaluation.openBlockers.length})
+          <div className="mb-1.5 flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-[#94a3b8]">
+            <span>Open blockers ({evaluation.openBlockers.length})</span>
+            <span className="font-normal opacity-80">Check off to unblock</span>
           </div>
           <ul className="space-y-1">
             {evaluation.openBlockers.map((blocker) => (
-              <li key={blocker.id}>
+              <li
+                key={blocker.id}
+                className="flex items-center gap-1.5 rounded-md transition-colors hover:bg-slate-200/60 dark:hover:bg-[#1e293b]"
+              >
+                <button
+                  type="button"
+                  onClick={() => markItemDone(blocker.id)}
+                  aria-label={`Mark blocker "${blocker.title}" complete`}
+                  title="Mark blocker complete"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#36784a]"
+                >
+                  <span className="flex h-5 w-5 items-center justify-center rounded border-2 border-slate-300 bg-transparent text-transparent transition-colors hover:border-[#36784a] hover:bg-[#36784a]/15 hover:text-[#36784a] dark:border-slate-500 dark:hover:border-[#36784a]">
+                    <Check className="h-3.5 w-3.5 stroke-[3]" />
+                  </span>
+                </button>
                 <button
                   type="button"
                   onClick={() => onSelectBlocker?.(blocker)}
-                  className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-slate-200/70 dark:hover:bg-[#1e293b]"
+                  className="flex min-h-[36px] min-w-0 flex-1 items-center justify-between gap-2 py-1 pr-2 text-left"
                 >
                   <span className="truncate font-medium text-slate-800 dark:text-[#f8fafc]">
                     {blocker.title}

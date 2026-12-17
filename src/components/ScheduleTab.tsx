@@ -1,10 +1,12 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
   Calendar,
   CalendarDays,
+  Check,
+  CheckCircle2,
   ListOrdered,
   Lock,
   Plus,
@@ -41,7 +43,8 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
   onEditItem,
   onAddNew,
 }) => {
-  const { reorderScheduleItem, setItemScheduledDate } = useStore();
+  const { reorderScheduleItem, setItemScheduledDate, markItemDone } = useStore();
+  const [expandedBubbleId, setExpandedBubbleId] = useState<string | null>(null);
 
   // Sequence list: all open items in planned or scheduled stage ordered by sort_order
   const sequenceItems = useMemo(() => {
@@ -93,54 +96,150 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
   );
   const plannedCount = sequenceItems.length - scheduledCount;
 
+  const toggleBubbleBlockers = (itemId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setExpandedBubbleId((prev) => (prev === itemId ? null : itemId));
+  };
+
   const renderTradeBubble = (item: WorkItem) => {
     const project = projectMap.get(item.project_id);
     const trade = tradeMap.get(item.trade_id);
     const evaluation = evaluateItemDependencies(item, allItems);
     const bgColor = trade?.color ?? '#475569';
+    const isBlockerTrayOpen = expandedBubbleId === item.id && evaluation.isBlocked;
 
     return (
-      <button
-        key={item.id}
-        type="button"
-        onClick={() => onEditItem(item)}
-        style={{ backgroundColor: bgColor }}
-        className="group flex w-full flex-col gap-1 rounded-xl px-3.5 py-2.5 text-left text-white shadow-sm transition-transform hover:brightness-110 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#36784a] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#0f172a]"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="font-mono-tabular shrink-0 rounded bg-black/25 px-1.5 py-0.5 text-[11px] font-bold tracking-wide text-white">
-              {project?.short_code ?? '—'}
-            </span>
-            <span className="truncate text-xs font-semibold text-white/90">
-              {trade?.name ?? 'Unassigned'}
-            </span>
+      <div key={item.id} className="space-y-1.5">
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => onEditItem(item)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onEditItem(item);
+            }
+          }}
+          style={{ backgroundColor: bgColor }}
+          className="group flex w-full cursor-pointer flex-col gap-1 rounded-xl px-3.5 py-2.5 text-left text-white shadow-sm transition-transform hover:brightness-110 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#36784a] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#0f172a]"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="font-mono-tabular shrink-0 rounded bg-black/25 px-1.5 py-0.5 text-[11px] font-bold tracking-wide text-white">
+                {project?.short_code ?? '—'}
+              </span>
+              <span className="truncate text-xs font-semibold text-white/90">
+                {trade?.name ?? 'Unassigned'}
+              </span>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              {evaluation.hasDependencies && evaluation.isReady && (
+                <span
+                  className="inline-flex items-center gap-1 rounded bg-emerald-400/25 px-1.5 py-0.5 text-[10px] font-bold text-white"
+                  title="All dependencies complete"
+                >
+                  <CheckCircle2 className="h-3 w-3 shrink-0" />
+                  <span>Ready</span>
+                </span>
+              )}
+
+              {evaluation.isBlocked && (
+                <button
+                  type="button"
+                  onClick={(e) => toggleBubbleBlockers(item.id, e)}
+                  aria-expanded={isBlockerTrayOpen}
+                  title={`Tap to view or complete ${evaluation.openBlockers.length} open blocker(s)`}
+                  className="inline-flex items-center gap-1 rounded bg-black/35 px-1.5 py-0.5 text-[10px] font-semibold text-white transition-colors hover:bg-black/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                >
+                  <Lock className="h-3 w-3 shrink-0" />
+                  <span className="tabular-nums">
+                    Blocked ({evaluation.openBlockers.length})
+                  </span>
+                </button>
+              )}
+
+              {evaluation.hasConflict && (
+                <button
+                  type="button"
+                  onClick={(e) => toggleBubbleBlockers(item.id, e)}
+                  aria-label="Inspect schedule conflict blockers"
+                  title={evaluation.conflictReasons.join(' ')}
+                  className="inline-flex items-center gap-1 rounded bg-yellow-300 px-1.5 py-0.5 text-[10px] font-bold text-slate-950 transition-colors hover:bg-yellow-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                >
+                  <AlertTriangle className="h-3 w-3 shrink-0" />
+                  <span>Conflict</span>
+                </button>
+              )}
+            </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            {evaluation.hasConflict && (
-              <span
-                className="inline-flex items-center gap-1 rounded bg-yellow-300 px-1.5 py-0.5 text-[10px] font-bold text-slate-950"
-                title={evaluation.conflictReasons.join(' ')}
-              >
-                <AlertTriangle className="h-3 w-3 shrink-0" />
-                <span>Conflict</span>
-              </span>
-            )}
-            {evaluation.isBlocked && !evaluation.hasConflict && (
-              <span
-                className="inline-flex items-center gap-1 rounded bg-black/30 px-1.5 py-0.5 text-[10px] font-semibold text-white"
-                title={`Blocked by ${evaluation.openBlockers.length} open item(s)`}
-              >
-                <Lock className="h-3 w-3 shrink-0" />
-                <span className="tabular-nums">{evaluation.openBlockers.length}</span>
-              </span>
-            )}
-          </div>
+          <div className="text-sm font-semibold leading-snug text-white">{item.title}</div>
         </div>
 
-        <div className="text-sm font-semibold leading-snug text-white">{item.title}</div>
-      </button>
+        {/* Compact inline blocker checklist when Blocked(N) or Conflict badge is tapped on a 14-Day bubble */}
+        {isBlockerTrayOpen && (
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs shadow-sm dark:border-[#334155] dark:bg-[#0f172a]">
+            {evaluation.hasConflict && (
+              <div className="mb-2 space-y-1 border-b border-slate-200 pb-2 text-yellow-800 dark:border-[#334155] dark:text-yellow-300">
+                {evaluation.conflictReasons.map((reason, idx) => (
+                  <div key={idx} className="flex items-start gap-1.5 leading-snug">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-yellow-600 dark:text-yellow-400" />
+                    <span>{reason}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="mb-1 flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-[#94a3b8]">
+              <span>Open blockers ({evaluation.openBlockers.length})</span>
+              <button
+                type="button"
+                onClick={() => setExpandedBubbleId(null)}
+                aria-label="Close blockers list"
+                className="rounded p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <ul className="space-y-1">
+              {evaluation.openBlockers.map((blocker) => (
+                <li
+                  key={blocker.id}
+                  className="flex items-center gap-1 rounded-lg transition-colors hover:bg-slate-200/60 dark:hover:bg-[#1e293b]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => markItemDone(blocker.id)}
+                    aria-label={`Mark blocker "${blocker.title}" complete`}
+                    title="Mark blocker complete"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#36784a]"
+                  >
+                    <span className="flex h-5 w-5 items-center justify-center rounded border-2 border-slate-300 bg-transparent text-transparent transition-colors hover:border-[#36784a] hover:bg-[#36784a]/15 hover:text-[#36784a] dark:border-slate-500 dark:hover:border-[#36784a]">
+                      <Check className="h-3.5 w-3.5 stroke-[3]" />
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onEditItem(blocker)}
+                    className="flex min-h-[36px] min-w-0 flex-1 items-center justify-between gap-2 py-1 pr-2 text-left"
+                  >
+                    <span className="truncate font-medium text-slate-800 dark:text-[#f8fafc]">
+                      {blocker.title}
+                    </span>
+                    <span className="font-mono-tabular shrink-0 text-[11px] text-slate-500 dark:text-[#94a3b8]">
+                      {blocker.scheduled_date
+                        ? formatShortDate(blocker.scheduled_date)
+                        : blocker.status}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
     );
   };
 
@@ -226,14 +325,28 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                     onClick={() => onEditItem(item)}
                     className="flex cursor-pointer flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3.5 transition-colors hover:border-slate-300 sm:flex-row sm:items-center dark:border-[#334155] dark:bg-[#1e293b] dark:hover:border-slate-600"
                   >
-                    {/* Left: Sequence Up/Down Controls + Order Number */}
+                    {/* Left: Completion Checkbox + Sequence Up/Down Controls + Order Number */}
                     <div
-                      className="flex items-center gap-2 sm:shrink-0"
+                      className="flex items-center gap-1.5 sm:shrink-0"
                       onClick={(e) => e.stopPropagation()}
                     >
+                      {/* One-tap Completion Checkbox */}
+                      <button
+                        type="button"
+                        onClick={() => markItemDone(item.id)}
+                        aria-label={`Mark "${item.title}" complete`}
+                        title="Mark complete"
+                        className="-ml-1.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#36784a]"
+                      >
+                        <span className="flex h-6 w-6 items-center justify-center rounded-md border-2 border-slate-300 bg-transparent text-transparent transition-colors hover:border-[#36784a] hover:bg-[#36784a]/15 hover:text-[#36784a] dark:border-slate-500 dark:hover:border-[#36784a]">
+                          <Check className="h-4 w-4 stroke-[3]" />
+                        </span>
+                      </button>
+
                       <span className="font-mono-tabular w-6 text-center text-xs font-semibold text-slate-400 dark:text-[#94a3b8]">
                         {String(idx + 1).padStart(2, '0')}
                       </span>
+
                       <div className="flex items-center gap-1 sm:flex-col">
                         <button
                           type="button"
@@ -354,7 +467,7 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                   Past Due Open Items ({pastDueItems.length})
                 </h3>
                 <span className="text-[11px] text-rose-600/80 dark:text-rose-300/80">
-                  Tap to reschedule
+                  Tap to edit or complete
                 </span>
               </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">

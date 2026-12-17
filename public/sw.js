@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sitebzz-jobsite-v1';
+const CACHE_NAME = 'sitebzz-v2';
 const APP_SHELL_URLS = ['./', './index.html', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -26,24 +26,49 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+function isViteInternalPath(url) {
+  const path = url.pathname;
+  return (
+    path.startsWith('/@') ||
+    path.startsWith('/src/') ||
+    path.startsWith('/node_modules/') ||
+    url.searchParams.has('t') ||
+    url.searchParams.has('import') ||
+    url.searchParams.has('v')
+  );
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
 
-  const url = new URL(request.url);
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+  let url;
+  try {
+    url = new URL(request.url);
+  } catch {
+    return;
+  }
 
-  // Navigation requests: Network-first with offline cache fallback so fresh builds load when online
+  // Skip non-http(s), external URLs, and Vite dev-server module paths
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+  if (url.origin !== self.location.origin) return;
+  if (isViteInternalPath(url)) return;
+
+  // Navigation requests: Network-first with offline cache fallback
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)
         .then((response) => {
           if (response && response.ok) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(request, copy).catch(() => {});
-              cache.put('./index.html', response.clone()).catch(() => {});
-            });
+            const copyReq = response.clone();
+            const copyIndex = response.clone();
+            caches
+              .open(CACHE_NAME)
+              .then((cache) => {
+                cache.put(request, copyReq).catch(() => {});
+                cache.put('./index.html', copyIndex).catch(() => {});
+              })
+              .catch(() => {});
           }
           return response;
         })
@@ -56,33 +81,23 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Same-origin static assets & Google Fonts: Stale-while-revalidate for fast offline jobsite boot
-  const isSameOrigin = url.origin === self.location.origin;
-  const isFontAsset =
-    url.origin === 'https://fonts.googleapis.com' ||
-    url.origin === 'https://fonts.gstatic.com';
+  // Same-origin static assets: Stale-while-revalidate for fast offline jobsite loading
+  event.respondWith(
+    caches.match(request).then((cachedResponse) => {
+      const networkFetch = fetch(request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.ok) {
+            const copy = networkResponse.clone();
+            caches
+              .open(CACHE_NAME)
+              .then((cache) => cache.put(request, copy))
+              .catch(() => {});
+          }
+          return networkResponse;
+        })
+        .catch(() => cachedResponse);
 
-  if (isSameOrigin || isFontAsset) {
-    event.respondWith(
-      caches.match(request).then((cachedResponse) => {
-        const networkFetch = fetch(request)
-          .then((networkResponse) => {
-            if (
-              networkResponse &&
-              (networkResponse.ok || networkResponse.type === 'opaque')
-            ) {
-              const copy = networkResponse.clone();
-              caches
-                .open(CACHE_NAME)
-                .then((cache) => cache.put(request, copy))
-                .catch(() => {});
-            }
-            return networkResponse;
-          })
-          .catch(() => cachedResponse);
-
-        return cachedResponse || networkFetch;
-      })
-    );
-  }
+      return cachedResponse || networkFetch;
+    })
+  );
 });
