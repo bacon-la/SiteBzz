@@ -13,17 +13,29 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { ActionTab } from './components/ActionTab';
 import { DocModal } from './components/DocModal';
 import { DocsTab } from './components/DocsTab';
-import { ItemModal } from './components/ItemModal';
+import { NextTab } from './components/NextTab';
+import { QuickAddModal, QuickAddMode, TaskBucketChoice } from './components/QuickAddModal';
 import { RadarTab } from './components/RadarTab';
+import { ScheduleItemDrawer } from './components/ScheduleItemDrawer';
 import { ScheduleTab } from './components/ScheduleTab';
 import { SettingsModal } from './components/SettingsModal';
 import { WaitingTab } from './components/WaitingTab';
 import { StoreProvider, useStore } from './context/StoreContext';
 import { useOnlineStatus, usePWAInstall } from './hooks/usePWAInstall';
-import { ItemStatus, MainTab, ProjectDocument, ScheduleSubView, WorkItem } from './types';
+import {
+  MainTab,
+  ProjectDocument,
+  ScheduleItem,
+  ScheduleSubView,
+  TaskItem,
+} from './types';
+import { getTodayString } from './utils/dates';
+import {
+  evaluateScheduleDependencies,
+  getScheduleTaskQueue,
+} from './utils/dependencies';
 
 const CircularSawLogo: React.FC<{ className?: string }> = ({ className = 'h-8 w-8' }) => (
   <svg
@@ -88,19 +100,23 @@ const CircularSawLogo: React.FC<{ className?: string }> = ({ className = 'h-8 w-
 );
 
 function SiteBzzShell() {
-  const { projects, trades, items, documents, toast, dismissToast } = useStore();
+  const { projects, trades, scheduleItems, tasks, documents, toast, dismissToast } = useStore();
   const isOnline = useOnlineStatus();
   const { isInstallable, isInstalled, install } = usePWAInstall();
 
-  const [activeTab, setActiveTab] = useState<MainTab>('Action');
+  const [activeTab, setActiveTab] = useState<MainTab>('Next');
   const [scheduleSubView, setScheduleSubView] = useState<ScheduleSubView>('sequence');
   const [projectFilter, setProjectFilter] = useState<string>('ALL');
   const [tradeFilter, setTradeFilter] = useState<string>('ALL');
 
-  // Item Modal state
-  const [itemModalOpen, setItemModalOpen] = useState(false);
-  const [editingItem, setEditingItem] = useState<WorkItem | null>(null);
-  const [modalPresetDate, setModalPresetDate] = useState<string | null>(null);
+  // Schedule Item Drawer state
+  const [drawerScheduleId, setDrawerScheduleId] = useState<string | null>(null);
+
+  // Quick Add / Task Edit Modal state
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
+  const [quickAddDefaultMode, setQuickAddDefaultMode] = useState<QuickAddMode>('task');
+  const [quickAddPresetDate, setQuickAddPresetDate] = useState<string | null>(null);
 
   // Doc Modal state
   const [docModalOpen, setDocModalOpen] = useState(false);
@@ -108,9 +124,11 @@ function SiteBzzShell() {
 
   // Settings Modal state
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsSection, setSettingsSection] = useState<'general' | 'setup' | 'archive'>('general');
+  const [settingsSection, setSettingsSection] = useState<'general' | 'setup' | 'archive'>(
+    'general'
+  );
 
-  // Guard filters if a project/trade was deleted in settings
+  // Guard filters if a project/trade was deleted
   useEffect(() => {
     if (projectFilter !== 'ALL' && !projects.some((p) => p.id === projectFilter)) {
       setProjectFilter('ALL');
@@ -125,29 +143,49 @@ function SiteBzzShell() {
 
   const projectMap = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
   const tradeMap = useMemo(() => new Map(trades.map((t) => [t.id, t])), [trades]);
-  const itemMap = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  const scheduleMap = useMemo(
+    () => new Map(scheduleItems.map((s) => [s.id, s])),
+    [scheduleItems]
+  );
 
-  const docCountByItem = useMemo(() => {
+  const docCountByScheduleItem = useMemo(() => {
     const counts = new Map<string, number>();
     for (const doc of documents) {
-      if (doc.item_id) {
-        counts.set(doc.item_id, (counts.get(doc.item_id) ?? 0) + 1);
+      if (doc.schedule_item_id) {
+        counts.set(doc.schedule_item_id, (counts.get(doc.schedule_item_id) ?? 0) + 1);
       }
     }
     return counts;
   }, [documents]);
 
-  // Globally filtered items based on top bar Project & Trade filters
-  const globallyFilteredItems = useMemo(() => {
-    return items.filter((item) => {
+  // Globally filtered schedule items
+  const filteredScheduleItems = useMemo(() => {
+    return scheduleItems.filter((item) => {
       if (projectFilter !== 'ALL' && item.project_id !== projectFilter) return false;
       if (tradeFilter !== 'ALL' && item.trade_id !== tradeFilter) return false;
       return true;
     });
-  }, [items, projectFilter, tradeFilter]);
+  }, [scheduleItems, projectFilter, tradeFilter]);
 
-  // Globally filtered documents based on top bar Project & Trade filters
-  const globallyFilteredDocs = useMemo(() => {
+  const openFilteredScheduleItems = useMemo(
+    () => filteredScheduleItems.filter((s) => s.status === 'open'),
+    [filteredScheduleItems]
+  );
+
+  // Globally filtered radar tasks
+  const filteredRadarTasks = useMemo(() => {
+    return tasks.filter((t) => {
+      if (t.status !== 'radar') return false;
+      if (projectFilter !== 'ALL' && t.project_id !== projectFilter) return false;
+      const parentSched = t.schedule_item_id ? scheduleMap.get(t.schedule_item_id) : null;
+      const resolvedTradeId = parentSched?.trade_id ?? t.trade_id ?? null;
+      if (tradeFilter !== 'ALL' && resolvedTradeId !== tradeFilter) return false;
+      return true;
+    });
+  }, [tasks, projectFilter, tradeFilter, scheduleMap]);
+
+  // Globally filtered documents
+  const filteredDocs = useMemo(() => {
     return documents.filter((doc) => {
       if (projectFilter !== 'ALL' && doc.project_id !== projectFilter) return false;
       if (tradeFilter !== 'ALL' && doc.trade_id !== tradeFilter) return false;
@@ -155,47 +193,68 @@ function SiteBzzShell() {
     });
   }, [documents, projectFilter, tradeFilter]);
 
-  const actionItems = useMemo(
-    () =>
-      globallyFilteredItems
-        .filter((i) => i.status === 'Action')
-        .sort((a, b) => a.sort_order - b.sort_order),
-    [globallyFilteredItems]
-  );
+  // Live Next & Waiting badge counts matching exact tab rules
+  const { nextCount, waitingCount } = useMemo(() => {
+    const today = getTodayString();
+    let nextTotal = 0;
+    let waitingTotal = 0;
 
-  const waitingItems = useMemo(
-    () => globallyFilteredItems.filter((i) => i.status === 'Waiting'),
-    [globallyFilteredItems]
-  );
+    for (const sched of openFilteredScheduleItems) {
+      const queue = getScheduleTaskQueue(sched.id, tasks);
+      if (queue.activeTask) {
+        if (queue.activeTask.waiting_on) {
+          waitingTotal++;
+        } else if (!queue.activeTask.follow_up_date || queue.activeTask.follow_up_date <= today) {
+          nextTotal++;
+        }
+      } else if (sched.owner_type === 'me') {
+        const depEval = evaluateScheduleDependencies(sched, scheduleItems);
+        if (depEval.isReady) {
+          nextTotal++;
+        }
+      }
+    }
 
-  const radarItems = useMemo(
-    () => globallyFilteredItems.filter((i) => i.status === 'Radar'),
-    [globallyFilteredItems]
-  );
+    for (const task of tasks) {
+      if (task.schedule_item_id !== null || task.status !== 'open') continue;
+      if (projectFilter !== 'ALL' && task.project_id !== projectFilter) continue;
+      if (tradeFilter !== 'ALL' && task.trade_id !== tradeFilter) continue;
 
-  const scheduleItems = useMemo(
-    () =>
-      globallyFilteredItems.filter(
-        (i) => i.status !== 'Done' && (i.stage === 'planned' || i.stage === 'scheduled')
-      ),
-    [globallyFilteredItems]
-  );
+      if (task.waiting_on) {
+        waitingTotal++;
+      } else if (!task.follow_up_date || task.follow_up_date <= today) {
+        nextTotal++;
+      }
+    }
+
+    return { nextCount: nextTotal, waitingCount: waitingTotal };
+  }, [openFilteredScheduleItems, scheduleItems, tasks, projectFilter, tradeFilter]);
 
   const doneCount = useMemo(
-    () => items.filter((i) => i.status === 'Done').length,
-    [items]
+    () =>
+      scheduleItems.filter((s) => s.status === 'done').length +
+      tasks.filter((t) => t.status === 'done').length,
+    [scheduleItems, tasks]
   );
 
-  const openNewItemModal = (presetDate?: string) => {
-    setEditingItem(null);
-    setModalPresetDate(presetDate ?? null);
-    setItemModalOpen(true);
+  const openQuickAdd = (mode?: QuickAddMode, presetDate?: string) => {
+    setEditingTask(null);
+    setQuickAddPresetDate(presetDate ?? null);
+    setQuickAddDefaultMode(
+      mode ?? (presetDate || activeTab === 'Schedule' ? 'schedule' : 'task')
+    );
+    setQuickAddOpen(true);
   };
 
-  const openEditItemModal = (item: WorkItem) => {
-    setEditingItem(item);
-    setModalPresetDate(null);
-    setItemModalOpen(true);
+  const openEditTask = (task: TaskItem) => {
+    setEditingTask(task);
+    setQuickAddPresetDate(null);
+    setQuickAddDefaultMode('task');
+    setQuickAddOpen(true);
+  };
+
+  const openScheduleDrawer = (item: ScheduleItem) => {
+    setDrawerScheduleId(item.id);
   };
 
   const openNewDocModal = () => {
@@ -213,45 +272,64 @@ function SiteBzzShell() {
     setSettingsOpen(true);
   };
 
-  const defaultModalStatus: ItemStatus =
-    activeTab === 'Waiting' ? 'Waiting' : activeTab === 'Radar' ? 'Radar' : 'Action';
+  const defaultTaskBucket: TaskBucketChoice =
+    activeTab === 'Waiting' ? 'waiting' : activeTab === 'Radar' ? 'radar' : 'next';
 
   const navItems: {
     id: MainTab;
     label: string;
     count: number;
+    showMobileBadge: boolean;
     icon: React.ComponentType<{ className?: string }>;
   }[] = [
-    { id: 'Action', label: 'Action', count: actionItems.length, icon: CheckSquare },
-    { id: 'Waiting', label: 'Waiting', count: waitingItems.length, icon: Clock },
-    { id: 'Radar', label: 'Radar', count: radarItems.length, icon: Radar },
-    { id: 'Schedule', label: 'Schedule', count: scheduleItems.length, icon: CalendarRange },
-    { id: 'Docs', label: 'Docs', count: globallyFilteredDocs.length, icon: FileText },
+    { id: 'Next', label: 'Next', count: nextCount, showMobileBadge: true, icon: CheckSquare },
+    { id: 'Waiting', label: 'Waiting', count: waitingCount, showMobileBadge: true, icon: Clock },
+    {
+      id: 'Radar',
+      label: 'Radar',
+      count: filteredRadarTasks.length,
+      showMobileBadge: false,
+      icon: Radar,
+    },
+    {
+      id: 'Schedule',
+      label: 'Schedule',
+      count: openFilteredScheduleItems.length,
+      showMobileBadge: false,
+      icon: CalendarRange,
+    },
+    {
+      id: 'Docs',
+      label: 'Docs',
+      count: filteredDocs.length,
+      showMobileBadge: false,
+      icon: FileText,
+    },
   ];
 
   const activeHeadingMeta: Record<MainTab, { title: string; subtitle: string }> = {
-    Action: {
-      title: 'Action',
-      subtitle: 'Active daily field tasks ready to clear or hand off.',
+    Next: {
+      title: 'Next',
+      subtitle: 'Your active prep steps and ready-to-do field work right now.',
     },
     Waiting: {
       title: 'Waiting',
-      subtitle: 'Pending COs, quotes, and approvals tracked by days elapsed.',
+      subtitle: 'Active handoffs, proposals, and approvals tracked by days elapsed.',
     },
     Radar: {
       title: 'Radar',
-      subtitle: 'Warranty callbacks and orphan punch items grouped for site visits.',
+      subtitle: 'Warranty callbacks and orphan punch tasks grouped by trade.',
     },
     Schedule: {
       title: 'Schedule',
       subtitle:
         scheduleSubView === 'sequence'
-          ? 'Build-order sequence for planned and dated upcoming work.'
-          : 'Rolling 14-day vertical agenda starting today.',
+          ? 'Build-order sequence of planned & scheduled scopes with prep queues.'
+          : 'Rolling 14-day Mon–Fri business-day agenda starting today.',
     },
     Docs: {
       title: 'Docs',
-      subtitle: 'Tagged cloud links for contracts, sub proposals, cost sheets, and plans.',
+      subtitle: 'Cloud links for contracts, proposals, cost sheets, and plans linked to scopes.',
     },
   };
 
@@ -269,11 +347,11 @@ function SiteBzzShell() {
         <div className="px-4 pb-4">
           <button
             type="button"
-            onClick={() => openNewItemModal()}
+            onClick={() => openQuickAdd()}
             className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#36784a] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#2c633d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#36784a] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#1e293b]"
           >
             <Plus className="h-4 w-4 stroke-[2.5]" />
-            <span>Add Item</span>
+            <span>Add</span>
           </button>
         </div>
 
@@ -281,6 +359,7 @@ function SiteBzzShell() {
           {navItems.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
+            const isPriorityBadge = tab.id === 'Next' || tab.id === 'Waiting';
             return (
               <button
                 key={tab.id}
@@ -297,8 +376,12 @@ function SiteBzzShell() {
                   <span>{tab.label}</span>
                 </span>
                 <span
-                  className={`font-mono-tabular text-xs font-semibold ${
-                    active ? 'text-white/90' : 'text-slate-400 dark:text-slate-500'
+                  className={`font-mono-tabular rounded-md px-1.5 py-0.5 text-xs font-bold ${
+                    active
+                      ? 'bg-white/20 text-white'
+                      : isPriorityBadge && tab.count > 0
+                      ? 'bg-[#36784a]/15 text-[#36784a] dark:bg-[#36784a]/25 dark:text-emerald-300'
+                      : 'text-slate-400 dark:text-slate-500'
                   }`}
                 >
                   {tab.count}
@@ -349,10 +432,10 @@ function SiteBzzShell() {
 
       {/* MAIN COLUMN */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* TOP STICKY BAR: Global Controls (Project Filter + Trade Filter + Add Item on mobile) */}
+        {/* TOP STICKY BAR */}
         <header className="sticky top-0 z-30 border-b border-slate-200 bg-slate-50/95 backdrop-blur-md dark:border-[#334155] dark:bg-[#0f172a]/95">
           <div className="mx-auto max-w-5xl px-3.5 py-2.5 sm:px-6">
-            {/* Mobile Brand + Settings + Persistent + Add Item Row */}
+            {/* Mobile Brand + Settings + Persistent + Add */}
             <div className="mb-2 flex items-center justify-between gap-2 lg:hidden">
               <div className="flex items-center gap-2">
                 <CircularSawLogo className="h-8 w-8" />
@@ -384,18 +467,17 @@ function SiteBzzShell() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => openNewItemModal()}
+                  onClick={() => openQuickAdd()}
                   className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#36784a] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#2c633d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#36784a]"
                 >
                   <Plus className="h-4 w-4 stroke-[2.5]" />
-                  <span>Add Item</span>
+                  <span>Add</span>
                 </button>
               </div>
             </div>
 
-            {/* Filter Row: Project Filter Pills + Trade Filter Dropdown */}
+            {/* Global Filter Row: Project Filter Pills + Trade Filter Dropdown */}
             <div className="flex items-center justify-between gap-2.5">
-              {/* Project Filter */}
               <div
                 className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto"
                 role="group"
@@ -432,7 +514,6 @@ function SiteBzzShell() {
                 })}
               </div>
 
-              {/* Optional Trade Filter Dropdown */}
               <div className="relative shrink-0">
                 <Filter className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 dark:text-[#94a3b8]" />
                 <select
@@ -457,7 +538,7 @@ function SiteBzzShell() {
           </div>
         </header>
 
-        {/* OFFLINE BANNER (Only shown when browser loses connectivity) */}
+        {/* OFFLINE BANNER */}
         {!isOnline && (
           <div className="border-b border-amber-500/30 bg-amber-500/15 px-4 py-2 text-center text-xs font-semibold text-amber-800 dark:text-amber-200">
             <span className="inline-flex items-center gap-1.5">
@@ -469,7 +550,6 @@ function SiteBzzShell() {
 
         {/* MAIN CONTENT AREA */}
         <main className="mx-auto w-full max-w-5xl flex-1 px-3.5 pb-24 pt-4 sm:px-6 lg:pb-10 lg:pt-6">
-          {/* Page Title & Count */}
           <div className="mb-4 flex items-baseline justify-between gap-4">
             <div>
               <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-[#f8fafc] sm:text-2xl">
@@ -493,79 +573,92 @@ function SiteBzzShell() {
             )}
           </div>
 
-          {activeTab === 'Action' && (
-            <ActionTab
-              items={actionItems}
-              allItems={items}
-              docCountByItem={docCountByItem}
+          {activeTab === 'Next' && (
+            <NextTab
+              filteredScheduleItems={filteredScheduleItems}
+              allScheduleItems={scheduleItems}
+              allTasks={tasks}
+              projectFilter={projectFilter}
+              tradeFilter={tradeFilter}
               projectMap={projectMap}
               tradeMap={tradeMap}
-              onEditItem={openEditItemModal}
-              onAddNew={() => openNewItemModal()}
+              onOpenScheduleDrawer={openScheduleDrawer}
+              onEditTask={openEditTask}
+              onAddNew={() => openQuickAdd('task')}
             />
           )}
 
           {activeTab === 'Waiting' && (
             <WaitingTab
-              items={waitingItems}
-              allItems={items}
-              docCountByItem={docCountByItem}
+              filteredScheduleItems={filteredScheduleItems}
+              allTasks={tasks}
+              projectFilter={projectFilter}
+              tradeFilter={tradeFilter}
               projectMap={projectMap}
               tradeMap={tradeMap}
-              onEditItem={openEditItemModal}
-              onAddNew={() => openNewItemModal()}
+              onOpenScheduleDrawer={openScheduleDrawer}
+              onEditTask={openEditTask}
+              onAddNew={() => openQuickAdd('task')}
             />
           )}
 
           {activeTab === 'Radar' && (
             <RadarTab
-              items={radarItems}
-              allItems={items}
+              radarTasks={filteredRadarTasks}
+              scheduleMap={scheduleMap}
               projectMap={projectMap}
               tradeMap={tradeMap}
-              onEditItem={openEditItemModal}
-              onAddNew={() => openNewItemModal()}
-              onGoToSchedule={() => {
+              onOpenScheduleDrawer={openScheduleDrawer}
+              onEditTask={openEditTask}
+              onAddNew={() => openQuickAdd('task')}
+              onConvertedToSchedule={(newItem) => {
                 setActiveTab('Schedule');
                 setScheduleSubView('sequence');
+                setDrawerScheduleId(newItem.id);
               }}
             />
           )}
 
           {activeTab === 'Schedule' && (
             <ScheduleTab
-              items={scheduleItems}
-              allItems={items}
+              items={openFilteredScheduleItems}
+              allScheduleItems={scheduleItems}
+              allTasks={tasks}
+              docCountByScheduleItem={docCountByScheduleItem}
+              projects={projects}
+              trades={trades}
+              projectFilter={projectFilter}
+              tradeFilter={tradeFilter}
               projectMap={projectMap}
               tradeMap={tradeMap}
               subView={scheduleSubView}
               onChangeSubView={setScheduleSubView}
-              onEditItem={openEditItemModal}
-              onAddNew={(presetDate) => openNewItemModal(presetDate)}
+              onOpenScheduleDrawer={openScheduleDrawer}
+              onAddNewWithDate={(presetDate) => openQuickAdd('schedule', presetDate)}
             />
           )}
 
           {activeTab === 'Docs' && (
             <DocsTab
-              documents={globallyFilteredDocs}
+              documents={filteredDocs}
               trades={trades}
               tradeFilter={tradeFilter}
               onChangeTradeFilter={setTradeFilter}
               projectMap={projectMap}
               tradeMap={tradeMap}
-              itemMap={itemMap}
+              scheduleMap={scheduleMap}
               onAddDoc={openNewDocModal}
               onEditDoc={openEditDocModal}
-              onOpenLinkedItem={openEditItemModal}
+              onOpenLinkedScheduleItem={openScheduleDrawer}
             />
           )}
         </main>
       </div>
 
-      {/* MOBILE FIXED BOTTOM NAVIGATION BAR (5 Compact Tabs) */}
+      {/* MOBILE FIXED BOTTOM NAVIGATION BAR (5 Compact Tabs with Next & Waiting Count Badges) */}
       <nav
         aria-label="Primary tabs"
-        className="fixed bottom-0 left-0 right-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur-md pb-safe dark:border-[#334155] dark:bg-[#1e293b]/95 lg:hidden"
+        className="fixed bottom-0 left-0 right-0 z-40 border-t border-slate-200 bg-white/95 pb-safe backdrop-blur-md dark:border-[#334155] dark:bg-[#1e293b]/95 lg:hidden"
       >
         <div className="grid grid-cols-5 gap-1 px-1.5 py-1.5">
           {navItems.map((tab) => {
@@ -576,13 +669,28 @@ function SiteBzzShell() {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 py-1.5 transition-colors ${
+                className={`relative flex min-h-[50px] flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 py-1.5 transition-colors ${
                   active
                     ? 'bg-[#36784a] text-white'
                     : 'text-slate-500 hover:text-slate-900 dark:text-[#94a3b8] dark:hover:text-[#f8fafc]'
                 }`}
               >
-                <Icon className="h-[18px] w-[18px] shrink-0" />
+                <div className="relative">
+                  <Icon className="h-[18px] w-[18px] shrink-0" />
+                  {tab.showMobileBadge && tab.count > 0 && (
+                    <span
+                      className={`font-mono-tabular absolute -right-3 -top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none ${
+                        active
+                          ? 'bg-white text-[#36784a]'
+                          : tab.id === 'Waiting'
+                          ? 'bg-amber-500 text-slate-950'
+                          : 'bg-[#36784a] text-white'
+                      }`}
+                    >
+                      {tab.count}
+                    </span>
+                  )}
+                </div>
                 <span className="whitespace-nowrap text-[10px] font-semibold leading-none tracking-tight">
                   {tab.label}
                 </span>
@@ -624,15 +732,22 @@ function SiteBzzShell() {
         </div>
       )}
 
-      {/* ITEM ADD / EDIT MODAL */}
-      <ItemModal
-        isOpen={itemModalOpen}
-        editingItem={editingItem}
+      {/* SCHEDULE ITEM DRAWER (Scope + Task Queue + Linked Docs) */}
+      <ScheduleItemDrawer
+        scheduleItemId={drawerScheduleId}
+        onClose={() => setDrawerScheduleId(null)}
+      />
+
+      {/* QUICK ADD (Task | Schedule Item) + TASK EDIT MODAL */}
+      <QuickAddModal
+        isOpen={quickAddOpen}
+        editingTask={editingTask}
+        defaultMode={quickAddDefaultMode}
+        defaultTaskBucket={defaultTaskBucket}
         defaultProjectId={projectFilter !== 'ALL' ? projectFilter : projects[0]?.id ?? ''}
         defaultTradeId={tradeFilter !== 'ALL' ? tradeFilter : trades[0]?.id ?? ''}
-        defaultStatus={defaultModalStatus}
-        defaultDate={modalPresetDate}
-        onClose={() => setItemModalOpen(false)}
+        defaultDate={quickAddPresetDate}
+        onClose={() => setQuickAddOpen(false)}
       />
 
       {/* DOC ADD / EDIT MODAL */}

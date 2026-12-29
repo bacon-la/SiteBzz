@@ -9,7 +9,7 @@ interface DocModalProps {
   editingDoc: ProjectDocument | null;
   defaultProjectId: string;
   defaultTradeId: string;
-  defaultItemId?: string | null;
+  defaultScheduleItemId?: string | null;
   onClose: () => void;
 }
 
@@ -18,17 +18,24 @@ export const DocModal: React.FC<DocModalProps> = ({
   editingDoc,
   defaultProjectId,
   defaultTradeId,
-  defaultItemId = null,
+  defaultScheduleItemId = null,
   onClose,
 }) => {
-  const { projects, trades, items, addDocument, updateDocument, deleteDocument } = useStore();
+  const {
+    projects,
+    trades,
+    scheduleItems,
+    addDocument,
+    updateDocument,
+    deleteDocument,
+  } = useStore();
 
   const [title, setTitle] = useState('');
   const [url, setUrl] = useState('');
   const [projectId, setProjectId] = useState(defaultProjectId);
   const [tradeId, setTradeId] = useState(defaultTradeId);
   const [docType, setDocType] = useState<DocType>('Proposal');
-  const [itemId, setItemId] = useState<string>('');
+  const [scheduleItemId, setScheduleItemId] = useState<string>('');
   const [note, setNote] = useState('');
   const [urlError, setUrlError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -44,7 +51,7 @@ export const DocModal: React.FC<DocModalProps> = ({
       setProjectId(editingDoc.project_id);
       setTradeId(editingDoc.trade_id);
       setDocType(editingDoc.doc_type);
-      setItemId(editingDoc.item_id ?? '');
+      setScheduleItemId(editingDoc.schedule_item_id ?? '');
       setNote(editingDoc.note);
     } else {
       setTitle('');
@@ -52,10 +59,18 @@ export const DocModal: React.FC<DocModalProps> = ({
       setProjectId(defaultProjectId || projects[0]?.id || '');
       setTradeId(defaultTradeId || trades[0]?.id || '');
       setDocType('Proposal');
-      setItemId(defaultItemId ?? '');
+      setScheduleItemId(defaultScheduleItemId ?? '');
       setNote('');
     }
-  }, [isOpen, editingDoc, defaultProjectId, defaultTradeId, defaultItemId, projects, trades]);
+  }, [
+    isOpen,
+    editingDoc,
+    defaultProjectId,
+    defaultTradeId,
+    defaultScheduleItemId,
+    projects,
+    trades,
+  ]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -66,25 +81,25 @@ export const DocModal: React.FC<DocModalProps> = ({
     return () => window.removeEventListener('keydown', handleKey);
   }, [isOpen, onClose]);
 
-  const projectItems = useMemo(() => {
-    return items
-      .filter((it) => it.project_id === projectId)
+  const projectSchedules = useMemo(() => {
+    return scheduleItems
+      .filter((s) => s.project_id === projectId)
       .sort((a, b) => {
-        if (a.status === 'Done' && b.status !== 'Done') return 1;
-        if (a.status !== 'Done' && b.status === 'Done') return -1;
+        if (a.status === 'done' && b.status !== 'done') return 1;
+        if (a.status !== 'done' && b.status === 'done') return -1;
         return a.sort_order - b.sort_order;
       });
-  }, [items, projectId]);
+  }, [scheduleItems, projectId]);
 
   if (!isOpen) return null;
 
   const handleProjectChange = (nextProjectId: string) => {
     setProjectId(nextProjectId);
-    if (itemId) {
-      const stillInProject = items.some(
-        (it) => it.id === itemId && it.project_id === nextProjectId
+    if (scheduleItemId) {
+      const stillInProject = scheduleItems.some(
+        (s) => s.id === scheduleItemId && s.project_id === nextProjectId
       );
-      if (!stillInProject) setItemId('');
+      if (!stillInProject) setScheduleItemId('');
     }
   };
 
@@ -104,7 +119,8 @@ export const DocModal: React.FC<DocModalProps> = ({
       project_id: projectId || projects[0]?.id || '',
       trade_id: tradeId || trades[0]?.id || '',
       doc_type: docType,
-      item_id: itemId || null,
+      schedule_item_id: scheduleItemId || null,
+      task_id: editingDoc?.task_id ?? null,
       note: note.trim(),
     };
 
@@ -141,7 +157,6 @@ export const DocModal: React.FC<DocModalProps> = ({
         className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:max-w-lg sm:rounded-2xl dark:border-[#334155] dark:bg-[#1e293b]"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 dark:border-[#334155]">
           <h2
             id="doc-modal-title"
@@ -159,13 +174,11 @@ export const DocModal: React.FC<DocModalProps> = ({
           </button>
         </div>
 
-        {/* Form Body */}
         <form
           id="doc-entry-form"
           onSubmit={handleSubmit}
           className="flex-1 space-y-4 overflow-y-auto px-5 py-4"
         >
-          {/* Title */}
           <div>
             <label
               htmlFor="doc-title"
@@ -185,7 +198,6 @@ export const DocModal: React.FC<DocModalProps> = ({
             />
           </div>
 
-          {/* Cloud URL */}
           <div>
             <div className="mb-1.5 flex items-center justify-between">
               <label
@@ -225,7 +237,6 @@ export const DocModal: React.FC<DocModalProps> = ({
             )}
           </div>
 
-          {/* Project & Trade */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label
@@ -276,7 +287,6 @@ export const DocModal: React.FC<DocModalProps> = ({
             </div>
           </div>
 
-          {/* Doc Type & Optional Linked Item */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label
@@ -301,28 +311,27 @@ export const DocModal: React.FC<DocModalProps> = ({
 
             <div>
               <label
-                htmlFor="doc-item"
+                htmlFor="doc-schedule-item"
                 className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-[#94a3b8]"
               >
-                Linked Task / CO (Optional)
+                Linked Schedule Scope (Optional)
               </label>
               <select
-                id="doc-item"
-                value={itemId}
-                onChange={(e) => setItemId(e.target.value)}
+                id="doc-schedule-item"
+                value={scheduleItemId}
+                onChange={(e) => setScheduleItemId(e.target.value)}
                 className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
               >
                 <option value="">None (Project-level doc)</option>
-                {projectItems.map((it) => (
-                  <option key={it.id} value={it.id}>
-                    [{it.status}] {it.title}
+                {projectSchedules.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    [{s.status === 'done' ? 'Done' : s.stage}] {s.title}
                   </option>
                 ))}
               </select>
             </div>
           </div>
 
-          {/* Short Note */}
           <div>
             <label
               htmlFor="doc-note"
@@ -341,7 +350,6 @@ export const DocModal: React.FC<DocModalProps> = ({
           </div>
         </form>
 
-        {/* Footer */}
         <div className="flex items-center justify-between gap-3 border-t border-slate-200 px-5 py-3.5 pb-safe dark:border-[#334155]">
           {editingDoc ? (
             <button
@@ -371,7 +379,7 @@ export const DocModal: React.FC<DocModalProps> = ({
             <button
               type="submit"
               form="doc-entry-form"
-              className="min-h-[44px] rounded-lg bg-[#36784a] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#2c633d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#36784a]"
+              className="min-h-[44px] rounded-lg bg-[#36784a] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#2c633d]"
             >
               {editingDoc ? 'Save Link' : 'Add Doc'}
             </button>

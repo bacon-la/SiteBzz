@@ -1,5 +1,5 @@
 /**
- * Local date utilities (avoiding UTC midnight shift issues for YYYY-MM-DD dates)
+ * Local date & business-day (Mon–Fri) scheduling utilities
  */
 
 export function toLocalDateString(date: Date): string {
@@ -13,13 +13,6 @@ export function getTodayString(): string {
   return toLocalDateString(new Date());
 }
 
-export function addDaysToDateString(baseDateStr: string, offsetDays: number): string {
-  const [y, m, d] = baseDateStr.split('-').map(Number);
-  const dt = new Date(y, m - 1, d);
-  dt.setDate(dt.getDate() + offsetDays);
-  return toLocalDateString(dt);
-}
-
 export function parseLocalDate(dateStr: string): Date {
   if (typeof dateStr !== 'string') return new Date(NaN);
   const parts = dateStr.split('-').map(Number);
@@ -30,6 +23,59 @@ export function parseLocalDate(dateStr: string): Date {
   return new Date(y, m - 1, d);
 }
 
+export function addDaysToDateString(baseDateStr: string, offsetDays: number): string {
+  const dt = parseLocalDate(baseDateStr);
+  if (Number.isNaN(dt.getTime())) return getTodayString();
+  dt.setDate(dt.getDate() + offsetDays);
+  return toLocalDateString(dt);
+}
+
+export function addBusinessDaysToDateString(baseDateStr: string, businessDaysToAdd: number): string {
+  const dt = parseLocalDate(baseDateStr);
+  if (Number.isNaN(dt.getTime())) return getTodayString();
+  let remaining = Math.max(0, Math.floor(businessDaysToAdd));
+  while (remaining > 0) {
+    dt.setDate(dt.getDate() + 1);
+    const dow = dt.getDay();
+    if (dow !== 0 && dow !== 6) {
+      remaining--;
+    }
+  }
+  return toLocalDateString(dt);
+}
+
+/**
+ * Returns the list of YYYY-MM-DD dates spanned by a scheduled item across business days (Mon–Fri).
+ * Partial durations (e.g., 0.5d) round up to 1 calendar day; 1.5d -> 2 business days.
+ */
+export function getBusinessSpanDays(startDateStr: string | null, durationDays: number): string[] {
+  if (!startDateStr) return [];
+  const startDt = parseLocalDate(startDateStr);
+  if (Number.isNaN(startDt.getTime())) return [];
+
+  const totalDays = Math.max(1, Math.ceil(Number.isFinite(durationDays) && durationDays > 0 ? durationDays : 1));
+  const dates: string[] = [toLocalDateString(startDt)];
+
+  const cursor = new Date(startDt.getTime());
+  while (dates.length < totalDays) {
+    cursor.setDate(cursor.getDate() + 1);
+    const dow = cursor.getDay();
+    if (dow !== 0 && dow !== 6) {
+      dates.push(toLocalDateString(cursor));
+    }
+  }
+  return dates;
+}
+
+export function getEstimatedEndDate(
+  startDateStr: string | null,
+  durationDays: number
+): string | null {
+  const span = getBusinessSpanDays(startDateStr, durationDays);
+  if (span.length === 0) return null;
+  return span[span.length - 1];
+}
+
 export function formatShortDate(dateStr: string | null | undefined): string {
   if (!dateStr) return 'Unscheduled';
   const dt = parseLocalDate(dateStr);
@@ -38,6 +84,12 @@ export function formatShortDate(dateStr: string | null | undefined): string {
     month: 'short',
     day: 'numeric',
   });
+}
+
+export function formatDurationLabel(durationDays: number): string {
+  const val = Number.isFinite(durationDays) && durationDays > 0 ? durationDays : 1;
+  const rounded = Math.round(val * 10) / 10;
+  return `${rounded}d`;
 }
 
 export function formatAgendaDayHeader(dateStr: string): {

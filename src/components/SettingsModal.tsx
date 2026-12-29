@@ -3,6 +3,7 @@ import {
   Archive,
   Check,
   Download,
+  History,
   Moon,
   Plus,
   RotateCcw,
@@ -14,7 +15,7 @@ import {
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { usePWAInstall } from '../hooks/usePWAInstall';
-import { formatShortDate, getTodayString } from '../utils/dates';
+import { formatDurationLabel, formatShortDate, getTodayString } from '../utils/dates';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -45,9 +46,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const {
     projects,
     trades,
-    items,
+    scheduleItems,
+    tasks,
     documents,
     theme,
+    hasLegacyBackup,
+    getLegacyBackupRaw,
     setTheme,
     addProject,
     updateProject,
@@ -55,8 +59,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     addTrade,
     updateTrade,
     deleteTrade,
-    restoreItem,
-    deleteItem,
+    reopenScheduleItem,
+    deleteScheduleItem,
+    reopenTask,
+    deleteTask,
     exportJson,
     importJson,
     clearSampleData,
@@ -67,15 +73,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const [section, setSection] = useState<'general' | 'setup' | 'archive'>(initialSection);
 
-  // Project add form
   const [newProjName, setNewProjName] = useState('');
   const [newProjCode, setNewProjCode] = useState('');
 
-  // Trade add form
   const [newTradeName, setNewTradeName] = useState('');
   const [newTradeColor, setNewTradeColor] = useState('#0284c7');
 
-  // Feedback & confirmations
   const [importFeedback, setImportFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [setupError, setSetupError] = useState<string | null>(null);
@@ -90,30 +93,57 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   }, [isOpen, initialSection]);
 
-  const doneItems = useMemo(() => {
-    return items
-      .filter((i) => i.status === 'Done')
-      .sort((a, b) => b.status_updated_at.localeCompare(a.status_updated_at));
-  }, [items]);
+  const doneScheduleItems = useMemo(
+    () =>
+      scheduleItems
+        .filter((s) => s.status === 'done')
+        .sort((a, b) => b.updated_at.localeCompare(a.updated_at)),
+    [scheduleItems]
+  );
+
+  const doneTasks = useMemo(
+    () =>
+      tasks
+        .filter((t) => t.status === 'done')
+        .sort((a, b) => b.status_updated_at.localeCompare(a.status_updated_at)),
+    [tasks]
+  );
+
+  const totalDoneCount = doneScheduleItems.length + doneTasks.length;
 
   const projectMap = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
   const tradeMap = useMemo(() => new Map(trades.map((t) => [t.id, t])), [trades]);
+  const scheduleMap = useMemo(
+    () => new Map(scheduleItems.map((s) => [s.id, s])),
+    [scheduleItems]
+  );
 
   if (!isOpen) return null;
 
-  const handleExport = () => {
-    const payload = exportJson();
-    const blob = new Blob([JSON.stringify(payload, null, 2)], {
-      type: 'application/json',
-    });
+  const triggerDownload = (content: string, filename: string) => {
+    const blob = new Blob([content], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `sitebzz-backup-${getTodayString()}.json`;
+    link.download = filename;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
+  };
+
+  const handleExport = () => {
+    const payload = exportJson();
+    triggerDownload(
+      JSON.stringify(payload, null, 2),
+      `sitebzz-backup-${getTodayString()}.json`
+    );
+  };
+
+  const handleDownloadLegacyBackup = () => {
+    const raw = getLegacyBackupRaw();
+    if (!raw) return;
+    triggerDownload(raw, `sitebzz-legacy-items-backup-${getTodayString()}.json`);
   };
 
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -154,6 +184,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setSetupError(null);
   };
 
+  const isEmptyWorkspace =
+    scheduleItems.length === 0 && tasks.length === 0 && documents.length === 0;
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-end bg-slate-950/70 backdrop-blur-xs sm:items-stretch"
@@ -166,7 +199,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         className="flex h-[90dvh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-slate-200 bg-white shadow-2xl sm:h-full sm:max-w-lg sm:rounded-none sm:border-l sm:border-t-0 dark:border-[#334155] dark:bg-[#1e293b]"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-[#334155]">
           <h2 id="settings-title" className="text-base font-bold text-slate-900 dark:text-[#f8fafc]">
             Settings & Data
@@ -181,7 +213,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </button>
         </div>
 
-        {/* Section Tabs */}
         <div className="border-b border-slate-200 px-5 py-2.5 dark:border-[#334155]">
           <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1 dark:bg-[#0f172a]">
             <button
@@ -215,12 +246,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   : 'text-slate-600 hover:text-slate-900 dark:text-[#94a3b8] dark:hover:text-white'
               }`}
             >
-              Archive ({doneItems.length})
+              Archive ({totalDoneCount})
             </button>
           </div>
         </div>
 
-        {/* Body */}
         <div className="flex-1 overflow-y-auto px-5 py-4">
           {section === 'general' && (
             <div className="space-y-6">
@@ -260,7 +290,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               </section>
 
-              {/* Install App (PWA) — hidden when already running in standalone mode */}
+              {/* Install App (PWA) */}
               {!isInstalled && (isInstallable || isIOS) && (
                 <section className="border-t border-slate-200 pt-5 dark:border-[#334155]">
                   <div className="flex items-center justify-between gap-3">
@@ -315,7 +345,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   Offline Backup (JSON)
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-500 dark:text-[#94a3b8]">
-                  Export all projects, trades, work items, and document links to a portable JSON file or restore from a backup.
+                  Export projects, trades, schedule items, tasks, and document links. Imports accept both current and legacy SiteBzz backup files.
                 </p>
 
                 <div className="mt-3 grid grid-cols-2 gap-2">
@@ -344,6 +374,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   />
                 </div>
 
+                {hasLegacyBackup && (
+                  <button
+                    type="button"
+                    onClick={handleDownloadLegacyBackup}
+                    className="mt-2.5 flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-800 transition-colors hover:bg-amber-500/20 dark:text-amber-300"
+                  >
+                    <History className="h-4 w-4" />
+                    <span>Download Legacy Backup (Pre-Migration)</span>
+                  </button>
+                )}
+
                 {importFeedback && (
                   <p
                     className={`mt-2.5 rounded-lg px-3 py-2 text-xs font-medium ${
@@ -365,7 +406,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       Done Archive
                     </h3>
                     <p className="mt-0.5 text-xs text-slate-500 dark:text-[#94a3b8]">
-                      Inspect or restore completed field items.
+                      Inspect or reopen completed schedule items and tasks.
                     </p>
                   </div>
                   <button
@@ -374,7 +415,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:border-[#334155] dark:bg-[#0f172a] dark:text-slate-100"
                   >
                     <Archive className="h-3.5 w-3.5" />
-                    <span className="tabular-nums">View ({doneItems.length})</span>
+                    <span className="tabular-nums">View ({totalDoneCount})</span>
                   </button>
                 </div>
               </section>
@@ -400,7 +441,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
-                        <span>Yes, Clear All Items</span>
+                        <span>Yes, Clear All Data</span>
                       </button>
                       <button
                         type="button"
@@ -421,7 +462,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </button>
                   )}
 
-                  {items.length === 0 && documents.length === 0 && (
+                  {isEmptyWorkspace && (
                     <button
                       type="button"
                       onClick={reloadSampleData}
@@ -444,7 +485,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               )}
 
-              {/* Project Manager */}
               <section>
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-[#f8fafc]">
                   Active Projects
@@ -492,7 +532,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </form>
               </section>
 
-              {/* Trade / Sub Manager */}
               <section className="border-t border-slate-200 pt-5 dark:border-[#334155]">
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-[#f8fafc]">
                   Trades & Bubble Colors
@@ -518,7 +557,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   ))}
                 </div>
 
-                <form onSubmit={handleAddTrade} className="mt-3 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-[#334155] dark:bg-[#0f172a]">
+                <form
+                  onSubmit={handleAddTrade}
+                  className="mt-3 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-[#334155] dark:bg-[#0f172a]"
+                >
                   <div className="flex items-center gap-2">
                     <input
                       type="color"
@@ -564,80 +606,128 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           )}
 
           {section === 'archive' && (
-            <div className="space-y-3">
-              {doneItems.length === 0 ? (
+            <div className="space-y-5">
+              {totalDoneCount === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-200 px-4 py-10 text-center dark:border-[#334155]">
                   <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
                     Done Archive is empty
                   </p>
                   <p className="mt-1 text-xs text-slate-500 dark:text-[#94a3b8]">
-                    Completed tasks move here automatically and can be restored anytime.
+                    Completed schedule items and tasks appear here and can be reopened anytime.
                   </p>
                 </div>
               ) : (
-                doneItems.map((item) => {
-                  const proj = projectMap.get(item.project_id);
-                  const trade = tradeMap.get(item.trade_id);
-
-                  return (
-                    <div
-                      key={item.id}
-                      className="rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-[#334155] dark:bg-[#0f172a]"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-[#94a3b8]">
-                            <span
-                              className="h-2 w-2 rounded-full"
-                              style={{ backgroundColor: trade?.color ?? '#475569' }}
-                            />
-                            <span className="font-medium">{trade?.name ?? 'Trade'}</span>
-                            <span className="font-mono-tabular rounded bg-slate-200 px-1 py-0.5 font-semibold text-slate-700 dark:bg-[#1e293b] dark:text-slate-200">
-                              {proj?.short_code ?? '—'}
-                            </span>
-                            <span aria-hidden="true">·</span>
-                            <span>{item.type}</span>
-                            {item.scheduled_date && (
-                              <>
-                                <span aria-hidden="true">·</span>
+                <>
+                  {doneScheduleItems.length > 0 && (
+                    <section className="space-y-2">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-[#94a3b8]">
+                        Completed Schedule Items ({doneScheduleItems.length})
+                      </h3>
+                      {doneScheduleItems.map((sched) => {
+                        const proj = projectMap.get(sched.project_id);
+                        const trade = tradeMap.get(sched.trade_id);
+                        return (
+                          <div
+                            key={sched.id}
+                            className="rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-[#334155] dark:bg-[#0f172a]"
+                          >
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-[#94a3b8]">
+                              <span
+                                className="h-2 w-2 rounded-full"
+                                style={{ backgroundColor: trade?.color ?? '#475569' }}
+                              />
+                              <span className="font-medium">{trade?.name ?? 'Trade'}</span>
+                              <span className="font-mono-tabular rounded bg-slate-200 px-1 py-0.5 font-semibold text-slate-700 dark:bg-[#1e293b] dark:text-slate-200">
+                                {proj?.short_code ?? '—'}
+                              </span>
+                              <span className="font-mono-tabular">
+                                {formatDurationLabel(sched.duration_days)}
+                              </span>
+                              {sched.start_date && (
                                 <span className="font-mono-tabular">
-                                  {formatShortDate(item.scheduled_date)}
+                                  · {formatShortDate(sched.start_date)}
                                 </span>
-                              </>
-                            )}
-                          </div>
-                          <p className="mt-1 text-sm font-semibold text-slate-700 line-through opacity-80 dark:text-slate-200">
-                            {item.title}
-                          </p>
-                          {item.note && (
-                            <p className="mt-0.5 text-xs text-slate-500 dark:text-[#94a3b8]">
-                              {item.note}
+                              )}
+                            </div>
+                            <p className="mt-1 text-sm font-semibold text-slate-700 line-through opacity-80 dark:text-slate-200">
+                              {sched.title}
                             </p>
-                          )}
-                        </div>
-                      </div>
+                            <div className="mt-2.5 flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => reopenScheduleItem(sched.id)}
+                                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#36784a] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#2c633d]"
+                              >
+                                <RotateCcw className="h-3.5 w-3.5" />
+                                <span>Reopen Scope</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => deleteScheduleItem(sched.id)}
+                                aria-label={`Delete ${sched.title}`}
+                                className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:border-rose-400 hover:text-rose-500 dark:border-[#334155] dark:text-[#94a3b8]"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </section>
+                  )}
 
-                      <div className="mt-2.5 flex items-center justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => restoreItem(item.id)}
-                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#36784a] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#2c633d]"
-                        >
-                          <RotateCcw className="h-3.5 w-3.5" />
-                          <span>Restore to Action</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => deleteItem(item.id)}
-                          aria-label={`Permanently delete ${item.title}`}
-                          className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:border-rose-400 hover:text-rose-500 dark:border-[#334155] dark:text-[#94a3b8]"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })
+                  {doneTasks.length > 0 && (
+                    <section className="space-y-2">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-[#94a3b8]">
+                        Completed Tasks ({doneTasks.length})
+                      </h3>
+                      {doneTasks.map((task) => {
+                        const proj = projectMap.get(task.project_id);
+                        const parentSched = task.schedule_item_id
+                          ? scheduleMap.get(task.schedule_item_id)
+                          : null;
+                        return (
+                          <div
+                            key={task.id}
+                            className="rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-[#334155] dark:bg-[#0f172a]"
+                          >
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-[#94a3b8]">
+                              <span className="font-mono-tabular rounded bg-slate-200 px-1 py-0.5 font-semibold text-slate-700 dark:bg-[#1e293b] dark:text-slate-200">
+                                {proj?.short_code ?? '—'}
+                              </span>
+                              {parentSched && (
+                                <span className="truncate font-medium">
+                                  · {parentSched.title}
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-1 text-sm font-semibold text-slate-700 line-through opacity-80 dark:text-slate-200">
+                              {task.title}
+                            </p>
+                            <div className="mt-2.5 flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => reopenTask(task.id)}
+                                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#36784a] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#2c633d]"
+                              >
+                                <RotateCcw className="h-3.5 w-3.5" />
+                                <span>Reopen Task</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => deleteTask(task.id)}
+                                aria-label={`Delete ${task.title}`}
+                                className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:border-rose-400 hover:text-rose-500 dark:border-[#334155] dark:text-[#94a3b8]"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </section>
+                  )}
+                </>
               )}
             </div>
           )}

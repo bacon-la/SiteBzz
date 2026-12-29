@@ -6,266 +6,236 @@ import {
   Calendar,
   CalendarDays,
   Check,
-  CheckCircle2,
+  Clock,
+  CornerDownRight,
   ListOrdered,
   Lock,
+  Paperclip,
   Plus,
   X,
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
-import { Project, ScheduleSubView, Trade, WorkItem } from '../types';
+import {
+  OwnerType,
+  Project,
+  ScheduleItem,
+  ScheduleSubView,
+  TaskItem,
+  Trade,
+} from '../types';
 import {
   formatAgendaDayHeader,
+  formatDurationLabel,
   formatShortDate,
+  getBusinessSpanDays,
+  getEstimatedEndDate,
   getRolling14Days,
+  getTodayString,
 } from '../utils/dates';
-import { evaluateItemDependencies } from '../utils/dependencies';
+import {
+  evaluateScheduleDependencies,
+  getScheduleTaskQueue,
+} from '../utils/dependencies';
 import { DependencyBadges } from './DependencyBadges';
 
 interface ScheduleTabProps {
-  items: WorkItem[];
-  allItems: WorkItem[];
+  items: ScheduleItem[];
+  allScheduleItems: ScheduleItem[];
+  allTasks: TaskItem[];
+  docCountByScheduleItem: Map<string, number>;
+  projects: Project[];
+  trades: Trade[];
+  projectFilter: string;
+  tradeFilter: string;
   projectMap: Map<string, Project>;
   tradeMap: Map<string, Trade>;
   subView: ScheduleSubView;
   onChangeSubView: (view: ScheduleSubView) => void;
-  onEditItem: (item: WorkItem) => void;
-  onAddNew: (presetDate?: string) => void;
+  onOpenScheduleDrawer: (item: ScheduleItem) => void;
+  onAddNewWithDate: (presetDate: string) => void;
+}
+
+interface DayBubbleOccurrence {
+  item: ScheduleItem;
+  dayIndex: number; // 1-based
+  totalDays: number;
 }
 
 export const ScheduleTab: React.FC<ScheduleTabProps> = ({
   items,
-  allItems,
+  allScheduleItems,
+  allTasks,
+  docCountByScheduleItem,
+  projects,
+  trades,
+  projectFilter,
+  tradeFilter,
   projectMap,
   tradeMap,
   subView,
   onChangeSubView,
-  onEditItem,
-  onAddNew,
+  onOpenScheduleDrawer,
+  onAddNewWithDate,
 }) => {
-  const { reorderScheduleItem, setItemScheduledDate, markItemDone } = useStore();
-  const [expandedBubbleId, setExpandedBubbleId] = useState<string | null>(null);
+  const {
+    addScheduleItem,
+    markScheduleItemDone,
+    setScheduleItemStartDate,
+    reorderScheduleItem,
+  } = useStore();
 
-  // Sequence list: all open items in planned or scheduled stage ordered by sort_order
-  const sequenceItems = useMemo(() => {
-    return [...items].sort((a, b) => {
-      if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
-      return a.created_at.localeCompare(b.created_at);
-    });
-  }, [items]);
+  // Fast Quick-Add Schedule Item bar state
+  const [quickTitle, setQuickTitle] = useState('');
+  const [quickProjectId, setQuickProjectId] = useState(
+    projectFilter !== 'ALL' ? projectFilter : projects[0]?.id ?? ''
+  );
+  const [quickTradeId, setQuickTradeId] = useState(
+    tradeFilter !== 'ALL' ? tradeFilter : trades[0]?.id ?? ''
+  );
+  const [quickDuration, setQuickDuration] = useState('1');
+  const [quickOwner, setQuickOwner] = useState<OwnerType>('sub');
 
-  const sequenceIds = useMemo(() => sequenceItems.map((i) => i.id), [sequenceItems]);
+  // Expanded inline blocker checklist on 14-day view bubbles
+  const [expandedBubbleKey, setExpandedBubbleKey] = useState<string | null>(null);
 
-  // 14-Day Rolling Agenda buckets
+  // Sync quick-add defaults when global filters change
+  React.useEffect(() => {
+    if (projectFilter !== 'ALL') {
+      setQuickProjectId(projectFilter);
+    } else if (!projects.some((p) => p.id === quickProjectId) && projects[0]) {
+      setQuickProjectId(projects[0].id);
+    }
+  }, [projectFilter, projects, quickProjectId]);
+
+  React.useEffect(() => {
+    if (tradeFilter !== 'ALL') {
+      setQuickTradeId(tradeFilter);
+    } else if (!trades.some((t) => t.id === quickTradeId) && trades[0]) {
+      setQuickTradeId(trades[0].id);
+    }
+  }, [tradeFilter, trades, quickTradeId]);
+
+  const orderedItems = useMemo(
+    () => [...items].sort((a, b) => a.sort_order - b.sort_order),
+    [items]
+  );
+
+  const visibleIds = useMemo(() => orderedItems.map((i) => i.id), [orderedItems]);
   const rollingDays = useMemo(() => getRolling14Days(), []);
-  const firstDay = rollingDays[0];
-  const lastDay = rollingDays[rollingDays.length - 1];
+  const today = getTodayString();
 
-  const { dayBuckets, pastDueItems, futureItems } = useMemo(() => {
-    const buckets = new Map<string, WorkItem[]>();
+  // Map multi-day scheduled items onto business days Mon-Fri
+  const { dayBuckets, overdueItems, beyondItems } = useMemo(() => {
+    const buckets = new Map<string, DayBubbleOccurrence[]>();
     for (const day of rollingDays) {
       buckets.set(day, []);
     }
-    const past: WorkItem[] = [];
-    const future: WorkItem[] = [];
 
-    const scheduledOnly = sequenceItems.filter(
-      (i) => i.stage === 'scheduled' && Boolean(i.scheduled_date)
+    const lastWindowDay = rollingDays[rollingDays.length - 1];
+    const overdue: ScheduleItem[] = [];
+    const beyond: ScheduleItem[] = [];
+
+    const scheduledItems = orderedItems.filter(
+      (i) => i.stage === 'scheduled' && Boolean(i.start_date)
     );
 
-    for (const item of scheduledOnly) {
-      const dateStr = item.scheduled_date!;
-      if (buckets.has(dateStr)) {
-        buckets.get(dateStr)!.push(item);
-      } else if (dateStr < firstDay) {
-        past.push(item);
-      } else if (dateStr > lastDay) {
-        future.push(item);
+    for (const item of scheduledItems) {
+      const span = getBusinessSpanDays(item.start_date, item.duration_days);
+      if (span.length === 0) continue;
+
+      const lastSpanDay = span[span.length - 1];
+      const firstSpanDay = span[0];
+
+      if (lastSpanDay < today) {
+        overdue.push(item);
+        continue;
       }
+      if (firstSpanDay > lastWindowDay) {
+        beyond.push(item);
+        continue;
+      }
+
+      span.forEach((dayStr, idx) => {
+        const list = buckets.get(dayStr);
+        if (list) {
+          list.push({
+            item,
+            dayIndex: idx + 1,
+            totalDays: span.length,
+          });
+        }
+      });
     }
 
-    past.sort((a, b) => (a.scheduled_date ?? '').localeCompare(b.scheduled_date ?? ''));
-    future.sort((a, b) => (a.scheduled_date ?? '').localeCompare(b.scheduled_date ?? ''));
+    return {
+      dayBuckets: buckets,
+      overdueItems: overdue,
+      beyondItems: beyond,
+    };
+  }, [orderedItems, rollingDays, today]);
 
-    return { dayBuckets: buckets, pastDueItems: past, futureItems: future };
-  }, [sequenceItems, rollingDays, firstDay, lastDay]);
+  const handleQuickAdd = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanTitle = quickTitle.trim();
+    if (!cleanTitle) return;
 
-  const scheduledCount = useMemo(
-    () => sequenceItems.filter((i) => i.stage === 'scheduled' && i.scheduled_date).length,
-    [sequenceItems]
-  );
-  const plannedCount = sequenceItems.length - scheduledCount;
+    const targetProject =
+      projectFilter !== 'ALL' ? projectFilter : quickProjectId || projects[0]?.id || '';
+    const targetTrade = quickTradeId || trades[0]?.id || '';
+    const parsedDuration = Number(quickDuration);
+    const validDuration =
+      Number.isFinite(parsedDuration) && parsedDuration > 0
+        ? Math.max(0.5, Math.round(parsedDuration * 2) / 2)
+        : 1;
 
-  const toggleBubbleBlockers = (itemId: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    setExpandedBubbleId((prev) => (prev === itemId ? null : itemId));
-  };
+    addScheduleItem({
+      project_id: targetProject,
+      trade_id: targetTrade,
+      title: cleanTitle,
+      owner_type: quickOwner,
+      duration_days: validDuration,
+      stage: 'planned',
+      start_date: null,
+      depends_on: [],
+      status: 'open',
+      note: '',
+    });
 
-  const renderTradeBubble = (item: WorkItem) => {
-    const project = projectMap.get(item.project_id);
-    const trade = tradeMap.get(item.trade_id);
-    const evaluation = evaluateItemDependencies(item, allItems);
-    const bgColor = trade?.color ?? '#475569';
-    const isBlockerTrayOpen = expandedBubbleId === item.id && evaluation.isBlocked;
-
-    return (
-      <div key={item.id} className="space-y-1.5">
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => onEditItem(item)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              onEditItem(item);
-            }
-          }}
-          style={{ backgroundColor: bgColor }}
-          className="group flex w-full cursor-pointer flex-col gap-1 rounded-xl px-3.5 py-2.5 text-left text-white shadow-sm transition-transform hover:brightness-110 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#36784a] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#0f172a]"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="font-mono-tabular shrink-0 rounded bg-black/25 px-1.5 py-0.5 text-[11px] font-bold tracking-wide text-white">
-                {project?.short_code ?? '—'}
-              </span>
-              <span className="truncate text-xs font-semibold text-white/90">
-                {trade?.name ?? 'Unassigned'}
-              </span>
-            </div>
-
-            <div className="flex shrink-0 items-center gap-1.5">
-              {evaluation.hasDependencies && evaluation.isReady && (
-                <span
-                  className="inline-flex items-center gap-1 rounded bg-emerald-400/25 px-1.5 py-0.5 text-[10px] font-bold text-white"
-                  title="All dependencies complete"
-                >
-                  <CheckCircle2 className="h-3 w-3 shrink-0" />
-                  <span>Ready</span>
-                </span>
-              )}
-
-              {evaluation.isBlocked && (
-                <button
-                  type="button"
-                  onClick={(e) => toggleBubbleBlockers(item.id, e)}
-                  aria-expanded={isBlockerTrayOpen}
-                  title={`Tap to view or complete ${evaluation.openBlockers.length} open blocker(s)`}
-                  className="inline-flex items-center gap-1 rounded bg-black/35 px-1.5 py-0.5 text-[10px] font-semibold text-white transition-colors hover:bg-black/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-                >
-                  <Lock className="h-3 w-3 shrink-0" />
-                  <span className="tabular-nums">
-                    Blocked ({evaluation.openBlockers.length})
-                  </span>
-                </button>
-              )}
-
-              {evaluation.hasConflict && (
-                <button
-                  type="button"
-                  onClick={(e) => toggleBubbleBlockers(item.id, e)}
-                  aria-label="Inspect schedule conflict blockers"
-                  title={evaluation.conflictReasons.join(' ')}
-                  className="inline-flex items-center gap-1 rounded bg-yellow-300 px-1.5 py-0.5 text-[10px] font-bold text-slate-950 transition-colors hover:bg-yellow-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-                >
-                  <AlertTriangle className="h-3 w-3 shrink-0" />
-                  <span>Conflict</span>
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="text-sm font-semibold leading-snug text-white">{item.title}</div>
-        </div>
-
-        {/* Compact inline blocker checklist when Blocked(N) or Conflict badge is tapped on a 14-Day bubble */}
-        {isBlockerTrayOpen && (
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs shadow-sm dark:border-[#334155] dark:bg-[#0f172a]">
-            {evaluation.hasConflict && (
-              <div className="mb-2 space-y-1 border-b border-slate-200 pb-2 text-yellow-800 dark:border-[#334155] dark:text-yellow-300">
-                {evaluation.conflictReasons.map((reason, idx) => (
-                  <div key={idx} className="flex items-start gap-1.5 leading-snug">
-                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-yellow-600 dark:text-yellow-400" />
-                    <span>{reason}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <div className="mb-1 flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-[#94a3b8]">
-              <span>Open blockers ({evaluation.openBlockers.length})</span>
-              <button
-                type="button"
-                onClick={() => setExpandedBubbleId(null)}
-                aria-label="Close blockers list"
-                className="rounded p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-white"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            <ul className="space-y-1">
-              {evaluation.openBlockers.map((blocker) => (
-                <li
-                  key={blocker.id}
-                  className="flex items-center gap-1 rounded-lg transition-colors hover:bg-slate-200/60 dark:hover:bg-[#1e293b]"
-                >
-                  <button
-                    type="button"
-                    onClick={() => markItemDone(blocker.id)}
-                    aria-label={`Mark blocker "${blocker.title}" complete`}
-                    title="Mark blocker complete"
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#36784a]"
-                  >
-                    <span className="flex h-5 w-5 items-center justify-center rounded border-2 border-slate-300 bg-transparent text-transparent transition-colors hover:border-[#36784a] hover:bg-[#36784a]/15 hover:text-[#36784a] dark:border-slate-500 dark:hover:border-[#36784a]">
-                      <Check className="h-3.5 w-3.5 stroke-[3]" />
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onEditItem(blocker)}
-                    className="flex min-h-[36px] min-w-0 flex-1 items-center justify-between gap-2 py-1 pr-2 text-left"
-                  >
-                    <span className="truncate font-medium text-slate-800 dark:text-[#f8fafc]">
-                      {blocker.title}
-                    </span>
-                    <span className="font-mono-tabular shrink-0 text-[11px] text-slate-500 dark:text-[#94a3b8]">
-                      {blocker.scheduled_date
-                        ? formatShortDate(blocker.scheduled_date)
-                        : blocker.status}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </div>
-    );
+    setQuickTitle('');
   };
 
   return (
     <div className="space-y-4">
-      {/* Top Sub-Toggle: Sequence | 14-Day */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-[#334155] dark:bg-[#1e293b]">
+      {/* Sub-view Toggle: Sequence | 14-Day */}
+      <div className="flex items-center justify-between gap-2">
+        <div
+          role="tablist"
+          aria-label="Schedule view mode"
+          className="inline-grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-[#334155] dark:bg-[#1e293b]"
+        >
           <button
             type="button"
+            role="tab"
+            aria-selected={subView === 'sequence'}
             onClick={() => onChangeSubView('sequence')}
-            className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors ${
+            className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
               subView === 'sequence'
-                ? 'bg-[#36784a] text-white shadow-sm'
+                ? 'bg-[#36784a] text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 dark:text-[#94a3b8] dark:hover:text-[#f8fafc]'
             }`}
           >
             <ListOrdered className="h-4 w-4" />
             <span>Sequence</span>
           </button>
+
           <button
             type="button"
+            role="tab"
+            aria-selected={subView === '14day'}
             onClick={() => onChangeSubView('14day')}
-            className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors ${
+            className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
               subView === '14day'
-                ? 'bg-[#36784a] text-white shadow-sm'
+                ? 'bg-[#36784a] text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 dark:text-[#94a3b8] dark:hover:text-[#f8fafc]'
             }`}
           >
@@ -274,303 +244,576 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
           </button>
         </div>
 
-        <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-[#94a3b8]">
-          <span className="tabular-nums">
-            <strong className="font-semibold text-slate-800 dark:text-[#f8fafc]">
-              {scheduledCount}
-            </strong>{' '}
-            Scheduled
-          </span>
-          <span aria-hidden="true">·</span>
-          <span className="tabular-nums">
-            <strong className="font-semibold text-slate-800 dark:text-[#f8fafc]">
-              {plannedCount}
-            </strong>{' '}
-            Planned
-          </span>
-        </div>
+        <span className="font-mono-tabular text-xs font-medium text-slate-500 dark:text-[#94a3b8]">
+          {orderedItems.length} open scope{orderedItems.length === 1 ? '' : 's'}
+        </span>
       </div>
 
-      {/* SEQUENCE VIEW */}
+      {/* ================================================================= */}
+      {/* SEQUENCE VIEW                                                     */}
+      {/* ================================================================= */}
       {subView === 'sequence' && (
-        <>
-          {sequenceItems.length === 0 ? (
-            <div className="rounded-xl border border-slate-200 bg-white px-6 py-12 text-center dark:border-[#334155] dark:bg-[#1e293b]">
-              <p className="text-base font-semibold text-slate-900 dark:text-[#f8fafc]">
-                No upcoming work in sequence
-              </p>
-              <p className="mx-auto mt-1.5 max-w-sm text-sm text-slate-500 dark:text-[#94a3b8]">
-                Add items as Planned or Scheduled to build out your job sequence and assign dates.
-              </p>
+        <div className="space-y-3">
+          {/* Fast Quick-Add Schedule Item Bar */}
+          <form
+            onSubmit={handleQuickAdd}
+            className="rounded-2xl border border-slate-200 bg-white p-3 shadow-xs dark:border-[#334155] dark:bg-[#1e293b]"
+          >
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <input
+                type="text"
+                value={quickTitle}
+                onChange={(e) => setQuickTitle(e.target.value)}
+                placeholder="Quick-add build scope (e.g., Rough-in master bath plumbing)..."
+                aria-label="New schedule item title"
+                className="min-h-[42px] min-w-0 flex-1 rounded-xl border border-slate-300 bg-slate-50 px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#36784a] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
+              />
               <button
-                type="button"
-                onClick={() => onAddNew()}
-                className="mt-5 inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#36784a] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#2c633d]"
+                type="submit"
+                disabled={!quickTitle.trim()}
+                className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#36784a] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#2c633d] disabled:opacity-40"
               >
-                <Plus className="h-4 w-4" />
-                <span>Add Scheduled Item</span>
+                <Plus className="h-4 w-4 stroke-[2.5]" />
+                <span>Add Scope</span>
               </button>
+            </div>
+
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              {projectFilter === 'ALL' && projects.length > 1 && (
+                <select
+                  aria-label="Quick-add project"
+                  value={quickProjectId}
+                  onChange={(e) => setQuickProjectId(e.target.value)}
+                  className="font-mono-tabular min-h-[34px] rounded-lg border border-slate-200 bg-slate-50 px-2 text-xs font-semibold text-slate-800 focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
+                >
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.short_code}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              <select
+                aria-label="Quick-add trade"
+                value={quickTradeId}
+                onChange={(e) => setQuickTradeId(e.target.value)}
+                className="min-h-[34px] rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-slate-800 focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
+              >
+                {trades.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+
+              <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 dark:border-[#334155] dark:bg-[#0f172a]">
+                <input
+                  type="number"
+                  min={0.5}
+                  max={60}
+                  step={0.5}
+                  value={quickDuration}
+                  onChange={(e) => setQuickDuration(e.target.value)}
+                  aria-label="Duration in days"
+                  className="font-mono-tabular w-12 bg-transparent text-center text-xs font-semibold text-slate-900 focus:outline-none dark:text-[#f8fafc]"
+                />
+                <span className="text-[11px] font-medium text-slate-500 dark:text-[#94a3b8]">
+                  days
+                </span>
+              </div>
+
+              <div
+                role="group"
+                aria-label="Owner type"
+                className="inline-grid grid-cols-2 rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-[#334155] dark:bg-[#0f172a]"
+              >
+                <button
+                  type="button"
+                  onClick={() => setQuickOwner('sub')}
+                  className={`min-h-[28px] rounded-md px-2.5 text-[11px] font-bold transition-colors ${
+                    quickOwner === 'sub'
+                      ? 'bg-slate-700 text-white dark:bg-slate-600'
+                      : 'text-slate-500 dark:text-[#94a3b8]'
+                  }`}
+                >
+                  SUB
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQuickOwner('me')}
+                  className={`min-h-[28px] rounded-md px-2.5 text-[11px] font-bold transition-colors ${
+                    quickOwner === 'me'
+                      ? 'bg-[#36784a] text-white'
+                      : 'text-slate-500 dark:text-[#94a3b8]'
+                  }`}
+                >
+                  ME
+                </button>
+              </div>
+            </div>
+          </form>
+
+          {orderedItems.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white/60 px-6 py-12 text-center dark:border-[#334155] dark:bg-[#1e293b]/50">
+              <p className="text-sm font-semibold text-slate-800 dark:text-[#f8fafc]">
+                No open schedule items match the current filters
+              </p>
+              <p className="mt-1 text-xs text-slate-500 dark:text-[#94a3b8]">
+                Use the Quick-Add bar above to add a planned build scope.
+              </p>
             </div>
           ) : (
             <div className="space-y-2.5">
-              {sequenceItems.map((item, idx) => {
-                const project = projectMap.get(item.project_id);
+              {orderedItems.map((item, idx) => {
+                const proj = projectMap.get(item.project_id);
                 const trade = tradeMap.get(item.trade_id);
-                const evaluation = evaluateItemDependencies(item, allItems);
-                const isScheduled = item.stage === 'scheduled' && Boolean(item.scheduled_date);
+                const depEval = evaluateScheduleDependencies(item, allScheduleItems);
+                const queue = getScheduleTaskQueue(item.id, allTasks);
+                const docCount = docCountByScheduleItem.get(item.id) ?? 0;
+                const endDate =
+                  item.start_date && item.duration_days > 1
+                    ? getEstimatedEndDate(item.start_date, item.duration_days)
+                    : null;
 
                 return (
-                  <article
+                  <div
                     key={item.id}
-                    onClick={() => onEditItem(item)}
-                    className="flex cursor-pointer flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3.5 transition-colors hover:border-slate-300 sm:flex-row sm:items-center dark:border-[#334155] dark:bg-[#1e293b] dark:hover:border-slate-600"
+                    className={`rounded-2xl border bg-white p-3.5 shadow-xs transition-colors dark:bg-[#1e293b] ${
+                      depEval.hasConflict
+                        ? 'border-amber-500/60'
+                        : item.owner_type === 'me'
+                        ? 'border-[#36784a]/40'
+                        : 'border-slate-200 dark:border-[#334155]'
+                    }`}
                   >
-                    {/* Left: Completion Checkbox + Sequence Up/Down Controls + Order Number */}
-                    <div
-                      className="flex items-center gap-1.5 sm:shrink-0"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      {/* One-tap Completion Checkbox */}
+                    <div className="flex items-start gap-2.5">
+                      {/* Completion Checkbox */}
                       <button
                         type="button"
-                        onClick={() => markItemDone(item.id)}
+                        onClick={() => markScheduleItemDone(item.id)}
                         aria-label={`Mark "${item.title}" complete`}
-                        title="Mark complete"
-                        className="-ml-1.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#36784a]"
+                        className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-2 border-slate-300 bg-white text-transparent transition-colors hover:border-[#36784a] hover:bg-[#36784a] hover:text-white dark:border-slate-500 dark:bg-[#0f172a] dark:hover:border-[#36784a] dark:hover:bg-[#36784a]"
                       >
-                        <span className="flex h-6 w-6 items-center justify-center rounded-md border-2 border-slate-300 bg-transparent text-transparent transition-colors hover:border-[#36784a] hover:bg-[#36784a]/15 hover:text-[#36784a] dark:border-slate-500 dark:hover:border-[#36784a]">
-                          <Check className="h-4 w-4 stroke-[3]" />
-                        </span>
+                        <Check className="h-4 w-4 stroke-[3]" />
                       </button>
 
-                      <span className="font-mono-tabular w-6 text-center text-xs font-semibold text-slate-400 dark:text-[#94a3b8]">
-                        {String(idx + 1).padStart(2, '0')}
-                      </span>
-
-                      <div className="flex items-center gap-1 sm:flex-col">
+                      {/* Reorder Controls */}
+                      <div className="flex shrink-0 flex-col gap-0.5 pt-0.5">
                         <button
                           type="button"
                           disabled={idx === 0}
-                          onClick={() => reorderScheduleItem(item.id, 'up', sequenceIds)}
+                          onClick={() => reorderScheduleItem(item.id, 'up', visibleIds)}
                           aria-label={`Move "${item.title}" up`}
-                          className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-700 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-35 dark:border-[#334155] dark:bg-[#0f172a] dark:text-slate-200 dark:hover:bg-slate-800"
+                          className="flex h-6 w-6 items-center justify-center rounded border border-slate-200 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:opacity-30 dark:border-[#334155] dark:text-[#94a3b8] dark:hover:bg-[#0f172a] dark:hover:text-white"
                         >
-                          <ArrowUp className="h-4 w-4" />
+                          <ArrowUp className="h-3.5 w-3.5" />
                         </button>
                         <button
                           type="button"
-                          disabled={idx === sequenceItems.length - 1}
-                          onClick={() => reorderScheduleItem(item.id, 'down', sequenceIds)}
+                          disabled={idx === orderedItems.length - 1}
+                          onClick={() => reorderScheduleItem(item.id, 'down', visibleIds)}
                           aria-label={`Move "${item.title}" down`}
-                          className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-700 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-35 dark:border-[#334155] dark:bg-[#0f172a] dark:text-slate-200 dark:hover:bg-slate-800"
+                          className="flex h-6 w-6 items-center justify-center rounded border border-slate-200 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:opacity-30 dark:border-[#334155] dark:text-[#94a3b8] dark:hover:bg-[#0f172a] dark:hover:text-white"
                         >
-                          <ArrowDown className="h-4 w-4" />
+                          <ArrowDown className="h-3.5 w-3.5" />
                         </button>
                       </div>
 
-                      {/* Mobile Stage indicator next to arrows */}
-                      <span
-                        className={`ml-auto text-xs font-semibold sm:hidden ${
-                          isScheduled
-                            ? 'text-[#36784a] dark:text-emerald-400'
-                            : 'text-slate-400 dark:text-[#94a3b8]'
-                        }`}
-                      >
-                        {isScheduled ? 'Scheduled' : 'Planned'}
-                      </span>
-                    </div>
+                      {/* Main Content */}
+                      <div className="min-w-0 flex-1">
+                        {/* Top Metadata Row */}
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                          <span className="font-mono-tabular rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-bold text-slate-700 dark:bg-[#0f172a] dark:text-slate-200">
+                            {proj?.short_code ?? '—'}
+                          </span>
+                          <span className="inline-flex items-center gap-1 font-medium text-slate-600 dark:text-[#94a3b8]">
+                            <span
+                              className="h-2.5 w-2.5 shrink-0 rounded-full"
+                              style={{ backgroundColor: trade?.color ?? '#475569' }}
+                            />
+                            <span>{trade?.name ?? 'Trade'}</span>
+                          </span>
 
-                    {/* Center: Item Details */}
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-[#94a3b8]">
-                        <span className="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-200">
-                          <span
-                            className="h-2.5 w-2.5 shrink-0 rounded-full"
-                            style={{ backgroundColor: trade?.color ?? '#475569' }}
-                            aria-hidden="true"
-                          />
-                          <span>{trade?.name ?? 'Unassigned'}</span>
-                        </span>
+                          {/* Prominent ME / SUB Tag */}
+                          {item.owner_type === 'me' ? (
+                            <span className="rounded bg-[#36784a] px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-white">
+                              ME
+                            </span>
+                          ) : (
+                            <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-slate-700 dark:bg-slate-700 dark:text-slate-200">
+                              SUB
+                            </span>
+                          )}
 
-                        <span className="font-mono-tabular rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700 dark:bg-[#0f172a] dark:text-slate-200">
-                          {project?.short_code ?? '—'}
-                        </span>
+                          {/* Duration Chip */}
+                          <span className="font-mono-tabular rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700 dark:bg-[#0f172a] dark:text-slate-300">
+                            {formatDurationLabel(item.duration_days)}
+                          </span>
 
-                        <span aria-hidden="true">·</span>
-                        <span>{item.status}</span>
+                          {docCount > 0 && (
+                            <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-slate-500 dark:text-[#94a3b8]">
+                              <Paperclip className="h-3 w-3" />
+                              <span className="font-mono-tabular">{docCount}</span>
+                            </span>
+                          )}
+                        </div>
 
-                        {item.type !== 'Task' && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span>{item.type}</span>
-                          </>
-                        )}
-                      </div>
-
-                      <h3 className="mt-1 text-[15px] font-semibold leading-snug text-slate-900 dark:text-[#f8fafc]">
-                        {item.title}
-                      </h3>
-
-                      <DependencyBadges evaluation={evaluation} onSelectBlocker={onEditItem} />
-                    </div>
-
-                    {/* Right: One-Tap Date Picker */}
-                    <div
-                      className="flex items-center gap-1.5 sm:shrink-0"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <div className="relative flex flex-1 items-center sm:flex-none">
-                        <Calendar className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400 dark:text-[#94a3b8]" />
-                        <input
-                          type="date"
-                          aria-label={`Schedule date for ${item.title}`}
-                          value={item.scheduled_date ?? ''}
-                          onChange={(e) =>
-                            setItemScheduledDate(item.id, e.target.value || null)
-                          }
-                          className={`font-mono-tabular min-h-[40px] w-full rounded-lg border pl-8 pr-2.5 text-xs font-medium transition-colors focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] sm:w-[152px] ${
-                            isScheduled
-                              ? 'border-[#36784a]/50 bg-[#36784a]/10 text-slate-900 dark:border-[#36784a]/60 dark:bg-[#36784a]/15 dark:text-[#f8fafc]'
-                              : 'border-slate-200 bg-slate-50 text-slate-500 dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#94a3b8]'
-                          }`}
-                        />
-                      </div>
-
-                      {isScheduled && (
+                        {/* Title Button -> Opens Drawer */}
                         <button
                           type="button"
-                          onClick={() => setItemScheduledDate(item.id, null)}
-                          title="Clear date (revert to Planned)"
-                          aria-label={`Clear date for ${item.title}`}
-                          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#94a3b8] dark:hover:text-white"
+                          onClick={() => onOpenScheduleDrawer(item)}
+                          className="mt-1 block w-full text-left text-sm font-bold leading-snug text-slate-900 hover:text-[#36784a] sm:text-[15px] dark:text-[#f8fafc] dark:hover:text-emerald-400"
                         >
-                          <X className="h-4 w-4" />
+                          {item.title}
                         </button>
-                      )}
+
+                        {/* Active Child Task Line */}
+                        {queue.activeTask ? (
+                          <button
+                            type="button"
+                            onClick={() => onOpenScheduleDrawer(item)}
+                            className={`mt-1.5 flex w-full items-center gap-1.5 rounded-lg px-2 py-1 text-left text-xs ${
+                              queue.activeTask.waiting_on
+                                ? 'bg-amber-500/10 text-amber-800 dark:text-amber-300'
+                                : 'bg-slate-50 text-slate-700 dark:bg-[#0f172a]/80 dark:text-slate-300'
+                            }`}
+                          >
+                            <CornerDownRight className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                            <span className="truncate">
+                              <span className="font-semibold">
+                                {queue.activeTask.waiting_on ? 'Waiting: ' : 'Now: '}
+                              </span>
+                              <span>{queue.activeTask.title}</span>
+                              {queue.remainingAfterActiveCount > 0 && (
+                                <span className="ml-1 font-mono-tabular text-[11px] opacity-70">
+                                  (+{queue.remainingAfterActiveCount} queued)
+                                </span>
+                              )}
+                            </span>
+                          </button>
+                        ) : queue.allPrepDone ? (
+                          <div className="mt-1.5 flex items-center gap-1.5 rounded-lg bg-emerald-500/10 px-2 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                            <CornerDownRight className="h-3.5 w-3.5 shrink-0" />
+                            <span>All prep done</span>
+                          </div>
+                        ) : null}
+
+                        {/* Date Picker + Dependencies Row */}
+                        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 dark:border-[#334155] dark:bg-[#0f172a]">
+                              <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                              <input
+                                type="date"
+                                aria-label={`Start date for ${item.title}`}
+                                value={item.start_date ?? ''}
+                                onChange={(e) =>
+                                  setScheduleItemStartDate(item.id, e.target.value || null)
+                                }
+                                className="font-mono-tabular bg-transparent text-xs font-semibold text-slate-800 focus:outline-none dark:text-[#f8fafc]"
+                              />
+                              {item.start_date && (
+                                <button
+                                  type="button"
+                                  onClick={() => setScheduleItemStartDate(item.id, null)}
+                                  aria-label="Clear start date"
+                                  className="rounded p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-white"
+                                >
+                                  <X className="h-3 w-3" />
+                                </button>
+                              )}
+                            </div>
+
+                            {endDate && (
+                              <span className="font-mono-tabular text-[11px] text-slate-500 dark:text-[#94a3b8]">
+                                → {formatShortDate(endDate)}
+                              </span>
+                            )}
+                          </div>
+
+                          <DependencyBadges
+                            evaluation={depEval}
+                            onOpenScheduleItem={onOpenScheduleDrawer}
+                          />
+                        </div>
+                      </div>
                     </div>
-                  </article>
+                  </div>
                 );
               })}
             </div>
           )}
-        </>
+        </div>
       )}
 
-      {/* 14-DAY ROLLING AGENDA VIEW */}
+      {/* ================================================================= */}
+      {/* 14-DAY VERTICAL AGENDA VIEW (Mon-Fri business-day spans)          */}
+      {/* ================================================================= */}
       {subView === '14day' && (
         <div className="space-y-3">
-          {/* Past-Due Open Scheduled Items (if any exist prior to today) */}
-          {pastDueItems.length > 0 && (
-            <div className="rounded-xl border border-rose-500/30 bg-rose-500/5 p-3.5 dark:border-rose-500/30 dark:bg-rose-950/20">
-              <div className="mb-2.5 flex items-center justify-between">
-                <h3 className="text-xs font-semibold text-rose-700 dark:text-rose-300">
-                  Past Due Open Items ({pastDueItems.length})
-                </h3>
-                <span className="text-[11px] text-rose-600/80 dark:text-rose-300/80">
-                  Tap to edit or complete
+          {/* Earlier / Overdue Open Items */}
+          {overdueItems.length > 0 && (
+            <div className="rounded-2xl border border-rose-500/35 bg-rose-500/5 p-3">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300">
+                  Past Scheduled Date ({overdueItems.length})
                 </span>
               </div>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {pastDueItems.map((item) => (
-                  <div key={item.id} className="space-y-1">
-                    <div className="font-mono-tabular px-1 text-[11px] font-medium text-rose-600 dark:text-rose-300">
-                      {formatShortDate(item.scheduled_date)}
-                    </div>
-                    {renderTradeBubble(item)}
-                  </div>
-                ))}
+              <div className="flex flex-wrap gap-2">
+                {overdueItems.map((item) => {
+                  const proj = projectMap.get(item.project_id);
+                  const trade = tradeMap.get(item.trade_id);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => onOpenScheduleDrawer(item)}
+                      style={{ backgroundColor: trade?.color ?? '#475569' }}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-left text-xs font-semibold text-white shadow-xs transition-opacity hover:opacity-90"
+                    >
+                      <span className="font-mono-tabular rounded bg-black/25 px-1.5 py-0.5 text-[10px] font-bold">
+                        {proj?.short_code ?? '—'}
+                      </span>
+                      <span className="max-w-[200px] truncate">{item.title}</span>
+                      <span className="font-mono-tabular text-[10px] opacity-85">
+                        ({formatShortDate(item.start_date)})
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
 
-          {/* Rolling 14-Day Vertical Agenda */}
-          <div className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white dark:divide-[#334155] dark:border-[#334155] dark:bg-[#1e293b]">
-            {rollingDays.map((dateStr) => {
-              const info = formatAgendaDayHeader(dateStr);
-              const dayItems = dayBuckets.get(dateStr) ?? [];
+          {/* Rolling 14 Days */}
+          <div className="space-y-2">
+            {rollingDays.map((dayStr) => {
+              const header = formatAgendaDayHeader(dayStr);
+              const occurrences = dayBuckets.get(dayStr) ?? [];
 
               return (
                 <div
-                  key={dateStr}
-                  className={`flex flex-col gap-2.5 p-3.5 sm:flex-row sm:items-start sm:gap-4 ${
-                    info.isToday
-                      ? 'bg-[#36784a]/[0.07] dark:bg-[#36784a]/[0.12]'
-                      : info.isWeekend
-                      ? 'bg-slate-50/70 dark:bg-[#0f172a]/35'
-                      : ''
+                  key={dayStr}
+                  className={`rounded-2xl border p-3 transition-colors ${
+                    header.isToday
+                      ? 'border-[#36784a] bg-[#36784a]/5 dark:bg-[#36784a]/10'
+                      : header.isWeekend
+                      ? 'border-slate-200/70 bg-slate-100/60 dark:border-[#334155]/60 dark:bg-[#1e293b]/40'
+                      : 'border-slate-200 bg-white dark:border-[#334155] dark:bg-[#1e293b]'
                   }`}
                 >
-                  {/* Day Label Column */}
-                  <div className="flex items-center justify-between sm:w-32 sm:shrink-0 sm:flex-col sm:items-start sm:pt-1">
-                    <div className="flex items-center gap-2 sm:flex-col sm:items-start sm:gap-0.5">
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className={`text-sm font-bold ${
-                            info.isToday
-                              ? 'text-[#36784a] dark:text-emerald-400'
-                              : 'text-slate-900 dark:text-[#f8fafc]'
-                          }`}
-                        >
-                          {info.weekday}
-                        </span>
-                        {info.isToday && (
-                          <span className="rounded bg-[#36784a] px-1.5 py-0.5 text-[10px] font-bold text-white">
-                            Today
-                          </span>
-                        )}
-                        {info.isTomorrow && (
-                          <span className="text-[11px] font-medium text-slate-500 dark:text-[#94a3b8]">
-                            Tomorrow
-                          </span>
-                        )}
-                      </div>
-                      <span className="font-mono-tabular text-xs text-slate-500 dark:text-[#94a3b8]">
-                        {info.monthDay}
+                  {/* Day Header */}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`text-xs font-bold uppercase tracking-wide ${
+                          header.isToday
+                            ? 'text-[#36784a] dark:text-emerald-400'
+                            : 'text-slate-700 dark:text-slate-200'
+                        }`}
+                      >
+                        {header.weekday}
                       </span>
+                      <span className="font-mono-tabular text-xs font-semibold text-slate-500 dark:text-[#94a3b8]">
+                        {header.monthDay}
+                      </span>
+                      {header.isToday && (
+                        <span className="rounded bg-[#36784a] px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">
+                          Today
+                        </span>
+                      )}
+                      {header.isTomorrow && (
+                        <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-700 dark:text-slate-200">
+                          Tomorrow
+                        </span>
+                      )}
                     </div>
 
                     <button
                       type="button"
-                      onClick={() => onAddNew(dateStr)}
-                      aria-label={`Schedule item on ${info.weekday} ${info.monthDay}`}
-                      className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-200/70 hover:text-slate-700 sm:mt-2 dark:text-slate-500 dark:hover:bg-[#0f172a] dark:hover:text-slate-200"
+                      onClick={() => onAddNewWithDate(dayStr)}
+                      aria-label={`Schedule item on ${header.monthDay}`}
+                      className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-200/70 hover:text-slate-800 dark:hover:bg-[#0f172a] dark:hover:text-white"
                     >
                       <Plus className="h-4 w-4" />
                     </button>
                   </div>
 
-                  {/* Trade-Colored Bubbles Column */}
-                  <div className="min-w-0 flex-1">
-                    {dayItems.length === 0 ? (
-                      <div className="flex min-h-[42px] items-center rounded-lg border border-dashed border-slate-200 px-3 text-xs text-slate-400 dark:border-[#334155]/70 dark:text-slate-500">
-                        Open day
-                      </div>
-                    ) : (
-                      <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-                        {dayItems.map((item) => renderTradeBubble(item))}
-                      </div>
-                    )}
-                  </div>
+                  {/* Trade-Colored Bubbles */}
+                  {occurrences.length > 0 ? (
+                    <div className="mt-2.5 flex flex-wrap gap-2">
+                      {occurrences.map(({ item, dayIndex, totalDays }) => {
+                        const proj = projectMap.get(item.project_id);
+                        const trade = tradeMap.get(item.trade_id);
+                        const depEval = evaluateScheduleDependencies(item, allScheduleItems);
+                        const bubbleKey = `${dayStr}_${item.id}`;
+                        const isExpanded = expandedBubbleKey === bubbleKey;
+                        const isMe = item.owner_type === 'me';
+
+                        return (
+                          <div key={bubbleKey} className="flex max-w-full flex-col gap-1.5">
+                            <div
+                              style={{ backgroundColor: trade?.color ?? '#475569' }}
+                              className={`inline-flex max-w-full items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-white shadow-xs ${
+                                isMe
+                                  ? 'ring-2 ring-[#36784a] ring-offset-2 ring-offset-white dark:ring-emerald-400 dark:ring-offset-[#1e293b]'
+                                  : ''
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => onOpenScheduleDrawer(item)}
+                                className="flex min-w-0 items-center gap-1.5 text-left"
+                              >
+                                <span className="font-mono-tabular shrink-0 rounded bg-black/25 px-1.5 py-0.5 text-[10px] font-bold">
+                                  {proj?.short_code ?? '—'}
+                                </span>
+                                {isMe && (
+                                  <span className="shrink-0 rounded bg-white px-1.5 py-0.5 text-[10px] font-extrabold text-[#36784a]">
+                                    ME
+                                  </span>
+                                )}
+                                <span className="truncate">{item.title}</span>
+                                {totalDays > 1 ? (
+                                  <span className="font-mono-tabular shrink-0 rounded bg-black/25 px-1.5 py-0.5 text-[10px] font-bold">
+                                    Day {dayIndex}/{totalDays}
+                                  </span>
+                                ) : item.duration_days < 1 ? (
+                                  <span className="font-mono-tabular shrink-0 rounded bg-black/20 px-1 py-0.5 text-[10px]">
+                                    {formatDurationLabel(item.duration_days)}
+                                  </span>
+                                ) : null}
+                              </button>
+
+                              {/* Tappable Blocked / Conflict Indicator on Bubble */}
+                              {(depEval.isBlocked || depEval.hasConflict) && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setExpandedBubbleKey((prev) =>
+                                      prev === bubbleKey ? null : bubbleKey
+                                    );
+                                  }}
+                                  aria-label={`Inspect blockers for ${item.title}`}
+                                  className={`ml-0.5 inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-bold transition-colors ${
+                                    depEval.hasConflict
+                                      ? 'bg-amber-400 text-slate-950 hover:bg-amber-300'
+                                      : 'bg-black/35 text-white hover:bg-black/50'
+                                  }`}
+                                >
+                                  {depEval.hasConflict ? (
+                                    <AlertTriangle className="h-3 w-3" />
+                                  ) : (
+                                    <Lock className="h-3 w-3" />
+                                  )}
+                                  <span>{depEval.openBlockers.length}</span>
+                                </button>
+                              )}
+                            </div>
+
+                            {/* Inline Blocker Quick-Complete Checklist for 14-Day Bubble */}
+                            {isExpanded && depEval.openBlockers.length > 0 && (
+                              <div className="w-72 max-w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs shadow-lg dark:border-[#334155] dark:bg-[#0f172a]">
+                                <div className="mb-1.5 flex items-center justify-between gap-2">
+                                  <span className="font-semibold text-slate-800 dark:text-[#f8fafc]">
+                                    {depEval.hasConflict
+                                      ? 'Conflict — Open Blockers'
+                                      : `Blocked by (${depEval.openBlockers.length})`}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => setExpandedBubbleKey(null)}
+                                    aria-label="Close blocker checklist"
+                                    className="rounded p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-white"
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+
+                                {depEval.conflictReasons.length > 0 && (
+                                  <p className="mb-2 rounded-md bg-amber-500/15 px-2 py-1 text-[11px] text-amber-800 dark:text-amber-300">
+                                    {depEval.conflictReasons[0]}
+                                  </p>
+                                )}
+
+                                <div className="space-y-1.5">
+                                  {depEval.openBlockers.map((blocker) => (
+                                    <div
+                                      key={blocker.id}
+                                      className="flex items-center gap-2 rounded-lg bg-slate-50 px-2 py-1.5 dark:bg-[#1e293b]"
+                                    >
+                                      <button
+                                        type="button"
+                                        onClick={() => markScheduleItemDone(blocker.id)}
+                                        aria-label={`Mark blocker "${blocker.title}" complete`}
+                                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 border-slate-300 bg-white text-transparent transition-colors hover:border-[#36784a] hover:bg-[#36784a] hover:text-white dark:border-slate-500 dark:bg-[#0f172a]"
+                                      >
+                                        <Check className="h-3.5 w-3.5 stroke-[3]" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => onOpenScheduleDrawer(blocker)}
+                                        className="min-w-0 flex-1 text-left"
+                                      >
+                                        <span className="block truncate font-semibold text-slate-900 hover:text-[#36784a] dark:text-[#f8fafc] dark:hover:text-emerald-400">
+                                          {blocker.title}
+                                        </span>
+                                        <span className="block font-mono-tabular text-[10px] text-slate-500 dark:text-[#94a3b8]">
+                                          {blocker.start_date
+                                            ? `${formatShortDate(blocker.start_date)} · ${formatDurationLabel(blocker.duration_days)}`
+                                            : 'Planned'}
+                                        </span>
+                                      </button>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="mt-1 text-[11px] text-slate-400 dark:text-slate-600">
+                      {header.isWeekend ? 'Weekend' : 'Open day'}
+                    </p>
+                  )}
                 </div>
               );
             })}
           </div>
 
-          {/* Beyond 14 Days Scheduled Items (if any) */}
-          {futureItems.length > 0 && (
-            <div className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-[#334155] dark:bg-[#1e293b]">
-              <h3 className="mb-2.5 text-xs font-semibold text-slate-600 dark:text-[#94a3b8]">
-                Scheduled Beyond 14 Days ({futureItems.length})
-              </h3>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {futureItems.map((item) => (
-                  <div key={item.id} className="space-y-1">
-                    <div className="font-mono-tabular px-1 text-[11px] font-medium text-slate-500 dark:text-[#94a3b8]">
-                      {formatShortDate(item.scheduled_date)}
-                    </div>
-                    {renderTradeBubble(item)}
-                  </div>
-                ))}
+          {/* Beyond 14 Days */}
+          {beyondItems.length > 0 && (
+            <div className="rounded-2xl border border-slate-200 bg-white p-3 dark:border-[#334155] dark:bg-[#1e293b]">
+              <div className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-[#94a3b8]">
+                <Clock className="h-3.5 w-3.5" />
+                <span>Beyond 14 Days ({beyondItems.length})</span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {beyondItems.map((item) => {
+                  const proj = projectMap.get(item.project_id);
+                  const trade = tradeMap.get(item.trade_id);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => onOpenScheduleDrawer(item)}
+                      style={{ backgroundColor: trade?.color ?? '#475569' }}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-white"
+                    >
+                      <span className="font-mono-tabular rounded bg-black/25 px-1.5 py-0.5 text-[10px]">
+                        {proj?.short_code ?? '—'}
+                      </span>
+                      <span className="max-w-[180px] truncate">{item.title}</span>
+                      <span className="font-mono-tabular text-[10px] opacity-85">
+                        {formatShortDate(item.start_date)}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}

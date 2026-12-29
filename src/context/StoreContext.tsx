@@ -3,34 +3,37 @@ import {
   DEFAULT_PROJECTS,
   DEFAULT_TRADES,
   createSampleDocuments,
-  createSampleItems,
+  createSampleScheduleItems,
+  createSampleTasks,
 } from '../data/defaults';
 import {
   DOC_TYPES,
   DocType,
   ExportPayload,
-  ITEM_STAGES,
-  ITEM_STATUSES,
-  ITEM_TYPES,
-  ItemStage,
-  ItemStatus,
-  ItemType,
+  OwnerType,
   Project,
   ProjectDocument,
+  ScheduleItem,
+  ScheduleStage,
+  ScheduleStatus,
+  TaskItem,
+  TaskStatus,
   ThemeMode,
   Trade,
-  WorkItem,
 } from '../types';
+import { formatShortDate, getTodayString } from '../utils/dates';
 import { sanitizeExternalUrl } from '../utils/url';
 
 const STORAGE_KEYS = {
   PROJECTS: 'siterun_projects',
   TRADES: 'siterun_trades',
-  ITEMS: 'siterun_items',
+  SCHEDULE_ITEMS: 'sitebzz_schedule_items',
+  TASKS: 'sitebzz_tasks',
   DOCUMENTS: 'siterun_documents',
   THEME: 'siterun_theme',
-  INITIALIZED: 'siterun_initialized_v1',
-  DOCS_SEEDED: 'siterun_docs_seeded_v1',
+  LEGACY_ITEMS: 'siterun_items',
+  LEGACY_BACKUP: 'sitebzz_legacy_items_backup',
+  INITIALIZED_V2: 'sitebzz_initialized_v2',
 } as const;
 
 export interface ToastNotice {
@@ -43,25 +46,44 @@ export interface ToastNotice {
 interface StoreContextValue {
   projects: Project[];
   trades: Trade[];
-  items: WorkItem[];
+  scheduleItems: ScheduleItem[];
+  tasks: TaskItem[];
   documents: ProjectDocument[];
   theme: ThemeMode;
   toast: ToastNotice | null;
+  hasLegacyBackup: boolean;
+  getLegacyBackupRaw: () => string | null;
   dismissToast: () => void;
   setTheme: (mode: ThemeMode) => void;
 
-  // Item CRUD & workflow actions
-  addItem: (
-    data: Omit<WorkItem, 'id' | 'created_at' | 'status_updated_at' | 'sort_order'>
-  ) => WorkItem;
-  updateItem: (id: string, patch: Partial<Omit<WorkItem, 'id' | 'created_at'>>) => void;
-  deleteItem: (id: string) => void;
-  markItemDone: (id: string) => void;
-  restoreItem: (id: string) => void;
-  moveItemStatus: (id: string, nextStatus: ItemStatus, updatedNote?: string) => void;
-  addToSchedulePlanned: (id: string) => void;
-  setItemScheduledDate: (id: string, date: string | null) => void;
+  // Schedule Item CRUD & workflow
+  addScheduleItem: (
+    data: Omit<ScheduleItem, 'id' | 'created_at' | 'updated_at' | 'sort_order'>
+  ) => ScheduleItem;
+  updateScheduleItem: (
+    id: string,
+    patch: Partial<Omit<ScheduleItem, 'id' | 'created_at'>>
+  ) => void;
+  deleteScheduleItem: (id: string) => void;
+  markScheduleItemDone: (id: string) => void;
+  reopenScheduleItem: (id: string) => void;
+  setScheduleItemStartDate: (id: string, date: string | null) => void;
   reorderScheduleItem: (id: string, direction: 'up' | 'down', visibleIds: string[]) => void;
+
+  // Task CRUD & queue workflow
+  addTask: (
+    data: Omit<TaskItem, 'id' | 'created_at' | 'status_updated_at' | 'sort_order'>
+  ) => TaskItem;
+  updateTask: (id: string, patch: Partial<Omit<TaskItem, 'id' | 'created_at'>>) => void;
+  deleteTask: (id: string) => void;
+  completeTask: (id: string) => void;
+  reopenTask: (id: string) => void;
+  toggleTaskWaiting: (id: string, waitingOn: boolean, updatedNote?: string) => void;
+  snoozeTask: (id: string, followUpDate: string | null, noteAppend?: string) => void;
+  promoteRadarTaskToNext: (id: string) => void;
+  convertRadarTaskToScheduleItem: (id: string) => ScheduleItem | null;
+  reorderChildTask: (taskId: string, direction: 'up' | 'down', siblingIds: string[]) => void;
+  promoteTaskToFront: (taskId: string) => void;
 
   // Document CRUD
   addDocument: (
@@ -72,7 +94,7 @@ interface StoreContextValue {
     patch: Partial<Omit<ProjectDocument, 'id'>>
   ) => boolean;
   deleteDocument: (id: string) => void;
-  linkDocumentToItem: (docId: string, itemId: string | null) => void;
+  linkDocumentToScheduleItem: (docId: string, scheduleItemId: string | null) => void;
 
   // Project CRUD
   addProject: (name: string, shortCode: string) => void;
@@ -93,6 +115,8 @@ interface StoreContextValue {
 
 const StoreContext = createContext<StoreContextValue | null>(null);
 
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
 function generateId(prefix: string): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return `${prefix}_${crypto.randomUUID().slice(0, 8)}`;
@@ -109,6 +133,12 @@ function readStoredArray<T>(key: string): T[] | null {
   } catch {
     return null;
   }
+}
+
+function normalizeDuration(val: unknown): number {
+  const num = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(num) || num <= 0) return 1;
+  return Math.max(0.5, Math.round(num * 2) / 2);
 }
 
 function normalizeProjects(raw: unknown[] | null): Project[] {
@@ -149,35 +179,29 @@ function normalizeTrades(raw: unknown[] | null): Trade[] {
   return cleaned.length > 0 ? cleaned : DEFAULT_TRADES;
 }
 
-function normalizeItems(
+function normalizeScheduleItems(
   raw: unknown[] | null,
   projects: Project[],
   trades: Trade[]
-): WorkItem[] {
+): ScheduleItem[] {
   if (!Array.isArray(raw)) return [];
   const fallbackProjectId = projects[0]?.id ?? DEFAULT_PROJECTS[0].id;
   const fallbackTradeId = trades[0]?.id ?? DEFAULT_TRADES[0].id;
   const nowIso = new Date().toISOString();
-  const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 
-  const cleaned: WorkItem[] = [];
+  const cleaned: ScheduleItem[] = [];
   for (let idx = 0; idx < raw.length; idx++) {
     const entry = raw[idx];
     if (!entry || typeof entry !== 'object') continue;
     const obj = entry as Record<string, unknown>;
-    const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id : generateId('item');
+    const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id : generateId('sched');
     const rawDate =
-      typeof obj.scheduled_date === 'string' && datePattern.test(obj.scheduled_date)
-        ? obj.scheduled_date
+      typeof obj.start_date === 'string' && DATE_PATTERN.test(obj.start_date)
+        ? obj.start_date
         : null;
-    const rawStage = ITEM_STAGES.includes(obj.stage as ItemStage)
-      ? (obj.stage as ItemStage)
-      : 'none';
-    const stage: ItemStage = rawDate
-      ? 'scheduled'
-      : rawStage === 'scheduled'
-      ? 'planned'
-      : rawStage;
+    const stage: ScheduleStage = rawDate ? 'scheduled' : 'planned';
+    const ownerType: OwnerType = obj.owner_type === 'me' ? 'me' : 'sub';
+    const status: ScheduleStatus = obj.status === 'done' ? 'done' : 'open';
     const dependsOn = Array.isArray(obj.depends_on)
       ? obj.depends_on.filter((dep): dep is string => typeof dep === 'string' && dep !== id)
       : [];
@@ -193,18 +217,80 @@ function normalizeItems(
           ? obj.trade_id
           : fallbackTradeId,
       title:
-        typeof obj.title === 'string' && obj.title.trim() ? obj.title.trim() : 'Untitled Item',
-      type: ITEM_TYPES.includes(obj.type as ItemType) ? (obj.type as ItemType) : 'Task',
-      status: ITEM_STATUSES.includes(obj.status as ItemStatus)
-        ? (obj.status as ItemStatus)
-        : 'Action',
-      stage,
-      scheduled_date: stage === 'scheduled' ? rawDate : null,
+        typeof obj.title === 'string' && obj.title.trim()
+          ? obj.title.trim()
+          : 'Untitled Scope',
+      owner_type: ownerType,
+      duration_days: normalizeDuration(obj.duration_days),
       sort_order:
         typeof obj.sort_order === 'number' && Number.isFinite(obj.sort_order)
           ? obj.sort_order
           : idx + 1,
+      stage,
+      start_date: stage === 'scheduled' ? rawDate : null,
       depends_on: dependsOn,
+      status,
+      note: typeof obj.note === 'string' ? obj.note : '',
+      created_at:
+        typeof obj.created_at === 'string' && obj.created_at ? obj.created_at : nowIso,
+      updated_at:
+        typeof obj.updated_at === 'string' && obj.updated_at ? obj.updated_at : nowIso,
+    });
+  }
+
+  const validIds = new Set(cleaned.map((s) => s.id));
+  return cleaned.map((s) => ({
+    ...s,
+    depends_on: s.depends_on.filter((depId) => validIds.has(depId)),
+  }));
+}
+
+function normalizeTasks(
+  raw: unknown[] | null,
+  projects: Project[],
+  validScheduleIds: Set<string>
+): TaskItem[] {
+  if (!Array.isArray(raw)) return [];
+  const fallbackProjectId = projects[0]?.id ?? DEFAULT_PROJECTS[0].id;
+  const nowIso = new Date().toISOString();
+
+  const cleaned: TaskItem[] = [];
+  for (let idx = 0; idx < raw.length; idx++) {
+    const entry = raw[idx];
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+    const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id : generateId('task');
+    const rawScheduleId =
+      typeof obj.schedule_item_id === 'string' && obj.schedule_item_id.trim()
+        ? obj.schedule_item_id
+        : null;
+    const scheduleItemId =
+      rawScheduleId && validScheduleIds.has(rawScheduleId) ? rawScheduleId : null;
+    const status: TaskStatus =
+      obj.status === 'radar' ? 'radar' : obj.status === 'done' ? 'done' : 'open';
+    const followUpDate =
+      typeof obj.follow_up_date === 'string' && DATE_PATTERN.test(obj.follow_up_date)
+        ? obj.follow_up_date
+        : null;
+
+    cleaned.push({
+      id,
+      project_id:
+        typeof obj.project_id === 'string' && obj.project_id.trim()
+          ? obj.project_id
+          : fallbackProjectId,
+      schedule_item_id: scheduleItemId,
+      trade_id:
+        typeof obj.trade_id === 'string' && obj.trade_id.trim() ? obj.trade_id : null,
+      title:
+        typeof obj.title === 'string' && obj.title.trim() ? obj.title.trim() : 'Untitled Task',
+      sort_order:
+        typeof obj.sort_order === 'number' && Number.isFinite(obj.sort_order)
+          ? obj.sort_order
+          : idx + 1,
+      waiting_on: Boolean(obj.waiting_on),
+      status,
+      follow_up_date: followUpDate,
       note: typeof obj.note === 'string' ? obj.note : '',
       created_at:
         typeof obj.created_at === 'string' && obj.created_at ? obj.created_at : nowIso,
@@ -220,7 +306,9 @@ function normalizeItems(
 function normalizeDocuments(
   raw: unknown[] | null,
   projects: Project[],
-  trades: Trade[]
+  trades: Trade[],
+  validScheduleIds: Set<string>,
+  taskMap: Map<string, TaskItem>
 ): ProjectDocument[] {
   if (!Array.isArray(raw)) return [];
   const fallbackProjectId = projects[0]?.id ?? DEFAULT_PROJECTS[0].id;
@@ -233,9 +321,31 @@ function normalizeDocuments(
     const obj = entry as Record<string, unknown>;
     const safeUrl = sanitizeExternalUrl(String(obj.url ?? ''));
     if (!safeUrl) continue;
+
     const docType: DocType = DOC_TYPES.includes(obj.doc_type as DocType)
       ? (obj.doc_type as DocType)
       : 'Other';
+
+    let scheduleItemId: string | null =
+      typeof obj.schedule_item_id === 'string' && validScheduleIds.has(obj.schedule_item_id)
+        ? obj.schedule_item_id
+        : null;
+    let taskId: string | null =
+      typeof obj.task_id === 'string' && taskMap.has(obj.task_id) ? obj.task_id : null;
+
+    // Safely migrate legacy `item_id` when present
+    if (!scheduleItemId && !taskId && typeof obj.item_id === 'string' && obj.item_id.trim()) {
+      if (validScheduleIds.has(obj.item_id)) {
+        scheduleItemId = obj.item_id;
+      } else if (taskMap.has(obj.item_id)) {
+        taskId = obj.item_id;
+        const linkedTask = taskMap.get(obj.item_id);
+        if (linkedTask?.schedule_item_id && validScheduleIds.has(linkedTask.schedule_item_id)) {
+          scheduleItemId = linkedTask.schedule_item_id;
+        }
+      }
+    }
+
     cleaned.push({
       id: typeof obj.id === 'string' && obj.id.trim() ? obj.id : generateId('doc'),
       project_id:
@@ -246,7 +356,8 @@ function normalizeDocuments(
         typeof obj.trade_id === 'string' && obj.trade_id.trim()
           ? obj.trade_id
           : fallbackTradeId,
-      item_id: typeof obj.item_id === 'string' && obj.item_id.trim() ? obj.item_id : null,
+      schedule_item_id: scheduleItemId,
+      task_id: taskId,
       title:
         typeof obj.title === 'string' && obj.title.trim()
           ? obj.title.trim()
@@ -261,12 +372,163 @@ function normalizeDocuments(
   return cleaned;
 }
 
+/**
+ * Converts a legacy single-table `items` array (plus optional `documents`) into
+ * the relational two-table `schedule_items` + `tasks` structure without data loss.
+ */
+function migrateLegacyItemsPayload(
+  rawLegacyItems: unknown[],
+  projects: Project[],
+  trades: Trade[],
+  rawDocuments: unknown[] | null
+): {
+  scheduleItems: ScheduleItem[];
+  tasks: TaskItem[];
+  documents: ProjectDocument[];
+} {
+  const fallbackProjectId = projects[0]?.id ?? DEFAULT_PROJECTS[0].id;
+  const fallbackTradeId = trades[0]?.id ?? DEFAULT_TRADES[0].id;
+  const nowIso = new Date().toISOString();
+
+  interface ParsedLegacy {
+    id: string;
+    project_id: string;
+    trade_id: string;
+    title: string;
+    status: string;
+    stage: string;
+    scheduled_date: string | null;
+    sort_order: number;
+    depends_on: string[];
+    note: string;
+    created_at: string;
+    status_updated_at: string;
+  }
+
+  const parsed: ParsedLegacy[] = [];
+  for (let idx = 0; idx < rawLegacyItems.length; idx++) {
+    const entry = rawLegacyItems[idx];
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+    const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id : generateId('item');
+    const rawDate =
+      typeof obj.scheduled_date === 'string' && DATE_PATTERN.test(obj.scheduled_date)
+        ? obj.scheduled_date
+        : null;
+    const stageStr =
+      obj.stage === 'planned' || obj.stage === 'scheduled'
+        ? obj.stage
+        : rawDate
+        ? 'scheduled'
+        : 'none';
+
+    parsed.push({
+      id,
+      project_id:
+        typeof obj.project_id === 'string' && obj.project_id.trim()
+          ? obj.project_id
+          : fallbackProjectId,
+      trade_id:
+        typeof obj.trade_id === 'string' && obj.trade_id.trim()
+          ? obj.trade_id
+          : fallbackTradeId,
+      title:
+        typeof obj.title === 'string' && obj.title.trim() ? obj.title.trim() : 'Untitled Item',
+      status: typeof obj.status === 'string' ? obj.status : 'Action',
+      stage: stageStr,
+      scheduled_date: rawDate,
+      sort_order:
+        typeof obj.sort_order === 'number' && Number.isFinite(obj.sort_order)
+          ? obj.sort_order
+          : idx + 1,
+      depends_on: Array.isArray(obj.depends_on)
+        ? obj.depends_on.filter((d): d is string => typeof d === 'string' && d !== id)
+        : [],
+      note: typeof obj.note === 'string' ? obj.note : '',
+      created_at:
+        typeof obj.created_at === 'string' && obj.created_at ? obj.created_at : nowIso,
+      status_updated_at:
+        typeof obj.status_updated_at === 'string' && obj.status_updated_at
+          ? obj.status_updated_at
+          : nowIso,
+    });
+  }
+
+  const scheduleSource = parsed.filter((p) => p.stage === 'planned' || p.stage === 'scheduled');
+  const taskSource = parsed.filter((p) => p.stage !== 'planned' && p.stage !== 'scheduled');
+
+  const scheduleIdSet = new Set(scheduleSource.map((s) => s.id));
+
+  // If a legacy stage:"none" task was in a schedule_item's depends_on, attach it as a child task
+  const taskParentFromDep = new Map<string, string>();
+  for (const sched of scheduleSource) {
+    for (const depId of sched.depends_on) {
+      if (!scheduleIdSet.has(depId) && !taskParentFromDep.has(depId)) {
+        taskParentFromDep.set(depId, sched.id);
+      }
+    }
+  }
+
+  const scheduleItems: ScheduleItem[] = scheduleSource.map((old) => {
+    const startDate = old.scheduled_date;
+    return {
+      id: old.id,
+      project_id: old.project_id,
+      trade_id: old.trade_id,
+      title: old.title,
+      owner_type: 'sub',
+      duration_days: 1,
+      sort_order: old.sort_order,
+      stage: startDate ? 'scheduled' : 'planned',
+      start_date: startDate,
+      depends_on: old.depends_on.filter((depId) => scheduleIdSet.has(depId)),
+      status: old.status === 'Done' ? 'done' : 'open',
+      note: old.note,
+      created_at: old.created_at,
+      updated_at: old.status_updated_at || old.created_at,
+    };
+  });
+
+  const tasks: TaskItem[] = taskSource.map((old) => {
+    const status: TaskStatus =
+      old.status === 'Radar' ? 'radar' : old.status === 'Done' ? 'done' : 'open';
+    const waitingOn = old.status === 'Waiting';
+    return {
+      id: old.id,
+      project_id: old.project_id,
+      schedule_item_id: taskParentFromDep.get(old.id) ?? null,
+      trade_id: old.trade_id,
+      title: old.title,
+      sort_order: old.sort_order,
+      waiting_on: waitingOn,
+      status,
+      follow_up_date: null,
+      note: old.note,
+      created_at: old.created_at,
+      status_updated_at: old.status_updated_at || old.created_at,
+    };
+  });
+
+  const taskMap = new Map(tasks.map((t) => [t.id, t]));
+  const documents = normalizeDocuments(
+    rawDocuments,
+    projects,
+    trades,
+    scheduleIdSet,
+    taskMap
+  );
+
+  return { scheduleItems, tasks, documents };
+}
+
 function readInitialState(): {
   projects: Project[];
   trades: Trade[];
-  items: WorkItem[];
+  scheduleItems: ScheduleItem[];
+  tasks: TaskItem[];
   documents: ProjectDocument[];
   theme: ThemeMode;
+  hasLegacyBackup: boolean;
 } {
   let theme: ThemeMode = 'dark';
   try {
@@ -278,76 +540,155 @@ function readInitialState(): {
     theme = 'dark';
   }
 
-  let initialized = false;
-  let docsSeeded = false;
+  let initializedV2 = false;
+  let hasScheduleKey = false;
+  let rawLegacyItemsString: string | null = null;
+  let hasLegacyBackup = false;
+
   try {
-    initialized = localStorage.getItem(STORAGE_KEYS.INITIALIZED) === 'true';
-    docsSeeded = localStorage.getItem(STORAGE_KEYS.DOCS_SEEDED) === 'true';
+    initializedV2 = localStorage.getItem(STORAGE_KEYS.INITIALIZED_V2) === 'true';
+    hasScheduleKey = localStorage.getItem(STORAGE_KEYS.SCHEDULE_ITEMS) !== null;
+    rawLegacyItemsString = localStorage.getItem(STORAGE_KEYS.LEGACY_ITEMS);
+    hasLegacyBackup = localStorage.getItem(STORAGE_KEYS.LEGACY_BACKUP) !== null;
   } catch {
-    initialized = false;
-    docsSeeded = false;
+    initializedV2 = false;
+    hasScheduleKey = false;
+    rawLegacyItemsString = null;
+    hasLegacyBackup = false;
   }
 
   const storedProjects = readStoredArray<unknown>(STORAGE_KEYS.PROJECTS);
   const storedTrades = readStoredArray<unknown>(STORAGE_KEYS.TRADES);
-  const storedItems = readStoredArray<unknown>(STORAGE_KEYS.ITEMS);
   const storedDocuments = readStoredArray<unknown>(STORAGE_KEYS.DOCUMENTS);
 
   const projects = normalizeProjects(storedProjects);
   const trades = normalizeTrades(storedTrades);
 
-  if (!initialized && !storedItems) {
-    const items = createSampleItems();
+  // Case 1: Safe one-time migration from legacy `siterun_items` when no `sitebzz_schedule_items` exists yet
+  if (!hasScheduleKey && rawLegacyItemsString) {
+    let parsedLegacy: unknown[] | null = null;
+    try {
+      const candidate = JSON.parse(rawLegacyItemsString);
+      if (Array.isArray(candidate)) {
+        parsedLegacy = candidate;
+      }
+    } catch {
+      parsedLegacy = null;
+    }
+
+    if (parsedLegacy !== null) {
+      // Back up raw legacy string untouched before converting
+      try {
+        if (!hasLegacyBackup) {
+          localStorage.setItem(STORAGE_KEYS.LEGACY_BACKUP, rawLegacyItemsString);
+        }
+        hasLegacyBackup = true;
+      } catch {
+        // Ignore quota errors
+      }
+
+      const migrated = migrateLegacyItemsPayload(
+        parsedLegacy,
+        projects,
+        trades,
+        storedDocuments
+      );
+
+      try {
+        localStorage.setItem(STORAGE_KEYS.PROJECTS, JSON.stringify(projects));
+        localStorage.setItem(STORAGE_KEYS.TRADES, JSON.stringify(trades));
+        localStorage.setItem(
+          STORAGE_KEYS.SCHEDULE_ITEMS,
+          JSON.stringify(migrated.scheduleItems)
+        );
+        localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(migrated.tasks));
+        localStorage.setItem(STORAGE_KEYS.DOCUMENTS, JSON.stringify(migrated.documents));
+        localStorage.setItem(STORAGE_KEYS.INITIALIZED_V2, 'true');
+      } catch {
+        // Ignore quota errors
+      }
+
+      return {
+        projects,
+        trades,
+        scheduleItems: migrated.scheduleItems,
+        tasks: migrated.tasks,
+        documents: migrated.documents,
+        theme,
+        hasLegacyBackup,
+      };
+    }
+  }
+
+  // Case 2: Fresh install with no v2 data and no legacy data
+  if (!initializedV2 && !hasScheduleKey) {
+    const scheduleItems = createSampleScheduleItems();
+    const tasks = createSampleTasks();
+    const scheduleIdSet = new Set(scheduleItems.map((s) => s.id));
+    const taskMap = new Map(tasks.map((t) => [t.id, t]));
     const documents =
       storedDocuments !== null
-        ? normalizeDocuments(storedDocuments, projects, trades)
+        ? normalizeDocuments(storedDocuments, projects, trades, scheduleIdSet, taskMap)
         : createSampleDocuments();
+
     try {
       localStorage.setItem(STORAGE_KEYS.PROJECTS, JSON.stringify(projects));
       localStorage.setItem(STORAGE_KEYS.TRADES, JSON.stringify(trades));
-      localStorage.setItem(STORAGE_KEYS.ITEMS, JSON.stringify(items));
+      localStorage.setItem(STORAGE_KEYS.SCHEDULE_ITEMS, JSON.stringify(scheduleItems));
+      localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(tasks));
       localStorage.setItem(STORAGE_KEYS.DOCUMENTS, JSON.stringify(documents));
-      localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
-      localStorage.setItem(STORAGE_KEYS.DOCS_SEEDED, 'true');
+      localStorage.setItem(STORAGE_KEYS.INITIALIZED_V2, 'true');
     } catch {
       // Ignore quota errors
     }
-    return { projects, trades, items, documents, theme };
+
+    return {
+      projects,
+      trades,
+      scheduleItems,
+      tasks,
+      documents,
+      theme,
+      hasLegacyBackup,
+    };
   }
 
-  const items = normalizeItems(storedItems, projects, trades);
+  // Case 3: Standard load of two-table v2 workspace
+  const storedSchedule = readStoredArray<unknown>(STORAGE_KEYS.SCHEDULE_ITEMS);
+  const storedTasks = readStoredArray<unknown>(STORAGE_KEYS.TASKS);
 
-  // If upgrading an existing workspace that has never seeded sample documents, seed them once
-  let documents = normalizeDocuments(storedDocuments, projects, trades);
-  if (!docsSeeded && storedDocuments === null) {
-    const sampleDocs = createSampleDocuments().map((doc) => ({
-      ...doc,
-      project_id: projects.some((p) => p.id === doc.project_id)
-        ? doc.project_id
-        : projects[0].id,
-      trade_id: trades.some((t) => t.id === doc.trade_id) ? doc.trade_id : trades[0].id,
-      item_id:
-        doc.item_id && items.some((it) => it.id === doc.item_id) ? doc.item_id : null,
-    }));
-    documents = sampleDocs;
-    try {
-      localStorage.setItem(STORAGE_KEYS.DOCUMENTS, JSON.stringify(documents));
-      localStorage.setItem(STORAGE_KEYS.DOCS_SEEDED, 'true');
-    } catch {
-      // ignore
-    }
-  }
+  const scheduleItems = normalizeScheduleItems(storedSchedule, projects, trades);
+  const scheduleIdSet = new Set(scheduleItems.map((s) => s.id));
+  const tasks = normalizeTasks(storedTasks, projects, scheduleIdSet);
+  const taskMap = new Map(tasks.map((t) => [t.id, t]));
+  const documents = normalizeDocuments(
+    storedDocuments,
+    projects,
+    trades,
+    scheduleIdSet,
+    taskMap
+  );
 
-  return { projects, trades, items, documents, theme };
+  return {
+    projects,
+    trades,
+    scheduleItems,
+    tasks,
+    documents,
+    theme,
+    hasLegacyBackup,
+  };
 }
 
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const initial = useMemo(() => readInitialState(), []);
   const [projects, setProjects] = useState<Project[]>(initial.projects);
   const [trades, setTrades] = useState<Trade[]>(initial.trades);
-  const [items, setItems] = useState<WorkItem[]>(initial.items);
+  const [scheduleItems, setScheduleItems] = useState<ScheduleItem[]>(initial.scheduleItems);
+  const [tasks, setTasks] = useState<TaskItem[]>(initial.tasks);
   const [documents, setDocuments] = useState<ProjectDocument[]>(initial.documents);
   const [theme, setThemeState] = useState<ThemeMode>(initial.theme);
+  const [hasLegacyBackup] = useState<boolean>(initial.hasLegacyBackup);
   const [toast, setToast] = useState<ToastNotice | null>(null);
 
   const showToast = useCallback((message: string, undoLabel?: string, onUndo?: () => void) => {
@@ -359,11 +700,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setToast(null);
   }, []);
 
+  const getLegacyBackupRaw = useCallback((): string | null => {
+    try {
+      return localStorage.getItem(STORAGE_KEYS.LEGACY_BACKUP);
+    } catch {
+      return null;
+    }
+  }, []);
+
   useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => {
       setToast((current) => (current?.id === toast.id ? null : current));
-    }, 4500);
+    }, 5000);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
@@ -382,7 +731,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [theme]);
 
-  // Persist four flat top-level arrays to localStorage
+  // Persist flat arrays to localStorage
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEYS.PROJECTS, JSON.stringify(projects));
@@ -401,11 +750,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEYS.ITEMS, JSON.stringify(items));
+      localStorage.setItem(STORAGE_KEYS.SCHEDULE_ITEMS, JSON.stringify(scheduleItems));
     } catch {
       // ignore
     }
-  }, [items]);
+  }, [scheduleItems]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(tasks));
+    } catch {
+      // ignore
+    }
+  }, [tasks]);
 
   useEffect(() => {
     try {
@@ -419,78 +776,86 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setThemeState(mode);
   }, []);
 
-  const addItem = useCallback(
-    (data: Omit<WorkItem, 'id' | 'created_at' | 'status_updated_at' | 'sort_order'>): WorkItem => {
-      const now = new Date().toISOString();
-      const stage: ItemStage = data.scheduled_date
-        ? 'scheduled'
-        : data.stage === 'scheduled'
-        ? 'planned'
-        : data.stage;
-      const newId = generateId('item');
+  // =========================================================================
+  // SCHEDULE ITEM CRUD & WORKFLOW
+  // =========================================================================
 
-      const createdItem: WorkItem = {
+  const addScheduleItem = useCallback(
+    (
+      data: Omit<ScheduleItem, 'id' | 'created_at' | 'updated_at' | 'sort_order'>
+    ): ScheduleItem => {
+      const now = new Date().toISOString();
+      const startDate =
+        data.start_date && DATE_PATTERN.test(data.start_date) ? data.start_date : null;
+      const stage: ScheduleStage = startDate ? 'scheduled' : 'planned';
+      const newId = generateId('sched');
+
+      const created: ScheduleItem = {
         ...data,
         id: newId,
-        stage,
-        scheduled_date: stage === 'scheduled' ? data.scheduled_date : null,
-        sort_order: 1,
-        depends_on: Array.isArray(data.depends_on) ? data.depends_on : [],
-        note: data.note.trim(),
         title: data.title.trim(),
+        note: data.note.trim(),
+        duration_days: normalizeDuration(data.duration_days),
+        stage,
+        start_date: startDate,
+        depends_on: Array.isArray(data.depends_on) ? data.depends_on : [],
+        sort_order: 1,
         created_at: now,
-        status_updated_at: now,
+        updated_at: now,
       };
 
-      setItems((prev) => {
+      setScheduleItems((prev) => {
         const maxOrder = prev.reduce((max, it) => Math.max(max, it.sort_order), 0);
-        return [...prev, { ...createdItem, sort_order: maxOrder + 1 }];
+        return [...prev, { ...created, sort_order: maxOrder + 1 }];
       });
 
-      showToast(`Added "${createdItem.title}"`);
-      return createdItem;
+      showToast(`Added "${created.title}" to Schedule`);
+      return created;
     },
     [showToast]
   );
 
-  const updateItem = useCallback(
-    (id: string, patch: Partial<Omit<WorkItem, 'id' | 'created_at'>>) => {
-      setItems((prev) =>
+  const updateScheduleItem = useCallback(
+    (id: string, patch: Partial<Omit<ScheduleItem, 'id' | 'created_at'>>) => {
+      const now = new Date().toISOString();
+      setScheduleItems((prev) =>
         prev.map((item) => {
           if (item.id !== id) return item;
-          const statusChanged = patch.status !== undefined && patch.status !== item.status;
-          const nextScheduledDate =
-            patch.scheduled_date !== undefined ? patch.scheduled_date : item.scheduled_date;
-          let nextStage: ItemStage = patch.stage !== undefined ? patch.stage : item.stage;
+          const nextStartDate =
+            patch.start_date !== undefined ? patch.start_date : item.start_date;
+          let nextStage: ScheduleStage =
+            patch.stage !== undefined ? patch.stage : item.stage;
 
-          if (patch.scheduled_date !== undefined) {
-            if (patch.scheduled_date) {
-              nextStage = 'scheduled';
-            } else if (nextStage === 'scheduled') {
-              nextStage = 'planned';
-            }
-          } else if (nextStage !== 'scheduled') {
-            if (patch.stage === 'none' || patch.stage === 'planned') {
-              return {
-                ...item,
-                ...patch,
-                stage: nextStage,
-                scheduled_date: null,
-                status_updated_at: statusChanged
-                  ? new Date().toISOString()
-                  : patch.status_updated_at ?? item.status_updated_at,
-              };
-            }
+          if (patch.start_date !== undefined) {
+            nextStage = patch.start_date ? 'scheduled' : 'planned';
+          } else if (patch.stage === 'planned') {
+            return {
+              ...item,
+              ...patch,
+              title: patch.title !== undefined ? patch.title.trim() : item.title,
+              note: patch.note !== undefined ? patch.note.trim() : item.note,
+              duration_days:
+                patch.duration_days !== undefined
+                  ? normalizeDuration(patch.duration_days)
+                  : item.duration_days,
+              stage: 'planned',
+              start_date: null,
+              updated_at: now,
+            };
           }
 
           return {
             ...item,
             ...patch,
+            title: patch.title !== undefined ? patch.title.trim() : item.title,
+            note: patch.note !== undefined ? patch.note.trim() : item.note,
+            duration_days:
+              patch.duration_days !== undefined
+                ? normalizeDuration(patch.duration_days)
+                : item.duration_days,
             stage: nextStage,
-            scheduled_date: nextStage === 'scheduled' ? nextScheduledDate : null,
-            status_updated_at: statusChanged
-              ? new Date().toISOString()
-              : patch.status_updated_at ?? item.status_updated_at,
+            start_date: nextStage === 'scheduled' ? nextStartDate : null,
+            updated_at: now,
           };
         })
       );
@@ -498,145 +863,108 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     []
   );
 
-  const deleteItem = useCallback(
+  const deleteScheduleItem = useCallback(
     (id: string) => {
-      setItems((prev) => {
-        const target = prev.find((i) => i.id === id);
-        if (target) {
-          showToast(`Deleted "${target.title}"`);
-        }
-        return prev
-          .filter((i) => i.id !== id)
-          .map((i) => {
-            const deps = Array.isArray(i.depends_on) ? i.depends_on : [];
-            return deps.includes(id)
-              ? { ...i, depends_on: deps.filter((depId) => depId !== id) }
-              : i;
-          });
-      });
-      // Unlink any documents previously tied to this deleted item
-      setDocuments((prev) =>
-        prev.map((doc) => (doc.item_id === id ? { ...doc, item_id: null } : doc))
+      const target = scheduleItems.find((s) => s.id === id);
+      setScheduleItems((prev) =>
+        prev
+          .filter((s) => s.id !== id)
+          .map((s) =>
+            s.depends_on.includes(id)
+              ? { ...s, depends_on: s.depends_on.filter((depId) => depId !== id) }
+              : s
+          )
       );
-    },
-    [showToast]
-  );
-
-  const markItemDone = useCallback(
-    (id: string) => {
-      const target = items.find((i) => i.id === id);
-      if (!target || target.status === 'Done') return;
-
-      const previousStatus = target.status;
-      const previousUpdated = target.status_updated_at;
-      const title = target.title;
-      const now = new Date().toISOString();
-
-      // Calculate downstream open items that depended on this item
-      const itemStatusMap = new Map<string, ItemStatus>();
-      for (const it of items) {
-        itemStatusMap.set(it.id, it.id === id ? 'Done' : it.status);
-      }
-
-      const dependentOpenItems = items.filter((it) => {
-        const deps = Array.isArray(it.depends_on) ? it.depends_on : [];
-        return it.id !== id && it.status !== 'Done' && deps.includes(id);
-      });
-      const newlyReadyCount = dependentOpenItems.filter((it) => {
-        const deps = Array.isArray(it.depends_on) ? it.depends_on : [];
-        return deps.every((depId) => {
-          const st = itemStatusMap.get(depId);
-          return !st || st === 'Done';
-        });
-      }).length;
-
-      setItems((prev) =>
-        prev.map((i) =>
-          i.id === id ? { ...i, status: 'Done', status_updated_at: now } : i
+      // Preserve child tasks as standalone (retaining parent trade) instead of deleting them
+      setTasks((prev) =>
+        prev.map((t) =>
+          t.schedule_item_id === id
+            ? {
+                ...t,
+                schedule_item_id: null,
+                trade_id: t.trade_id ?? target?.trade_id ?? null,
+              }
+            : t
         )
       );
+      // Unlink documents referencing this schedule item
+      setDocuments((prev) =>
+        prev.map((d) => (d.schedule_item_id === id ? { ...d, schedule_item_id: null } : d))
+      );
+      if (target) {
+        showToast(`Deleted "${target.title}"`);
+      }
+    },
+    [scheduleItems, showToast]
+  );
 
-      let toastMsg = `Completed "${title}"`;
+  const markScheduleItemDone = useCallback(
+    (id: string) => {
+      const target = scheduleItems.find((s) => s.id === id);
+      if (!target || target.status === 'done') return;
+
+      const previousUpdated = target.updated_at;
+      const now = new Date().toISOString();
+
+      const statusMap = new Map<string, ScheduleStatus>();
+      for (const s of scheduleItems) {
+        statusMap.set(s.id, s.id === id ? 'done' : s.status);
+      }
+
+      const dependentOpen = scheduleItems.filter(
+        (s) => s.id !== id && s.status !== 'done' && s.depends_on.includes(id)
+      );
+      const newlyReadyCount = dependentOpen.filter((s) =>
+        s.depends_on.every((depId) => {
+          const st = statusMap.get(depId);
+          return !st || st === 'done';
+        })
+      ).length;
+
+      setScheduleItems((prev) =>
+        prev.map((s) => (s.id === id ? { ...s, status: 'done', updated_at: now } : s))
+      );
+
+      let toastMsg = `Completed "${target.title}"`;
       if (newlyReadyCount > 0) {
-        toastMsg = `Completed — unblocked ${newlyReadyCount} item${newlyReadyCount === 1 ? '' : 's'}`;
-      } else if (dependentOpenItems.length > 0) {
-        toastMsg = `Completed — updated ${dependentOpenItems.length} dependent item${dependentOpenItems.length === 1 ? '' : 's'}`;
+        toastMsg = `Completed — unblocked ${newlyReadyCount} schedule item${newlyReadyCount === 1 ? '' : 's'}`;
+      } else if (dependentOpen.length > 0) {
+        toastMsg = `Completed — updated ${dependentOpen.length} dependent item${dependentOpen.length === 1 ? '' : 's'}`;
       }
 
       showToast(toastMsg, 'Undo', () => {
-        setItems((prev) =>
-          prev.map((i) =>
-            i.id === id
-              ? { ...i, status: previousStatus, status_updated_at: previousUpdated }
-              : i
+        setScheduleItems((prev) =>
+          prev.map((s) =>
+            s.id === id ? { ...s, status: 'open', updated_at: previousUpdated } : s
           )
         );
       });
     },
-    [items, showToast]
+    [scheduleItems, showToast]
   );
 
-  const restoreItem = useCallback(
+  const reopenScheduleItem = useCallback(
     (id: string) => {
-      const target = items.find((i) => i.id === id);
-      setItems((prev) =>
-        prev.map((i) =>
-          i.id === id
-            ? { ...i, status: 'Action', status_updated_at: new Date().toISOString() }
-            : i
+      const target = scheduleItems.find((s) => s.id === id);
+      setScheduleItems((prev) =>
+        prev.map((s) =>
+          s.id === id ? { ...s, status: 'open', updated_at: new Date().toISOString() } : s
         )
       );
-      showToast(target ? `Reopened "${target.title}"` : 'Reopened item to Action');
+      showToast(target ? `Reopened "${target.title}"` : 'Reopened schedule item');
     },
-    [items, showToast]
+    [scheduleItems, showToast]
   );
 
-  const moveItemStatus = useCallback(
-    (id: string, nextStatus: ItemStatus, updatedNote?: string) => {
-      setItems((prev) =>
-        prev.map((i) =>
-          i.id === id
-            ? {
-                ...i,
-                status: nextStatus,
-                note: updatedNote !== undefined ? updatedNote.trim() : i.note,
-                status_updated_at: new Date().toISOString(),
-              }
-            : i
-        )
-      );
-      showToast(`Moved to ${nextStatus}`);
-    },
-    [showToast]
-  );
-
-  const addToSchedulePlanned = useCallback(
-    (id: string) => {
-      setItems((prev) => {
-        const maxOrder = prev.reduce((max, it) => Math.max(max, it.sort_order), 0);
-        return prev.map((i) => {
-          if (i.id !== id) return i;
-          if (i.stage === 'planned' || i.stage === 'scheduled') return i;
-          return {
-            ...i,
-            stage: 'planned',
-            sort_order: i.sort_order || maxOrder + 1,
-          };
-        });
-      });
-      showToast('Added to Schedule (Planned)');
-    },
-    [showToast]
-  );
-
-  const setItemScheduledDate = useCallback((id: string, date: string | null) => {
-    setItems((prev) =>
-      prev.map((i) => {
-        if (i.id !== id) return i;
-        if (date) {
-          return { ...i, stage: 'scheduled', scheduled_date: date };
+  const setScheduleItemStartDate = useCallback((id: string, date: string | null) => {
+    const now = new Date().toISOString();
+    setScheduleItems((prev) =>
+      prev.map((s) => {
+        if (s.id !== id) return s;
+        if (date && DATE_PATTERN.test(date)) {
+          return { ...s, stage: 'scheduled', start_date: date, updated_at: now };
         }
-        return { ...i, stage: 'planned', scheduled_date: null };
+        return { ...s, stage: 'planned', start_date: null, updated_at: now };
       })
     );
   }, []);
@@ -647,17 +975,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (currentIdx === -1) return;
       const swapIdx = direction === 'up' ? currentIdx - 1 : currentIdx + 1;
       if (swapIdx < 0 || swapIdx >= visibleIds.length) return;
-
       const swapId = visibleIds[swapIdx];
 
-      setItems((prev) => {
-        const currentItem = prev.find((i) => i.id === id);
-        const swapItem = prev.find((i) => i.id === swapId);
-        if (!currentItem || !swapItem) return prev;
-
+      setScheduleItems((prev) => {
         const orderMap = new Map<string, number>();
         visibleIds.forEach((vid, idx) => {
-          const found = prev.find((i) => i.id === vid);
+          const found = prev.find((s) => s.id === vid);
           orderMap.set(vid, found ? found.sort_order : idx + 1);
         });
 
@@ -686,7 +1009,323 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     []
   );
 
-  // Document CRUD
+  // =========================================================================
+  // TASK CRUD & QUEUE WORKFLOW
+  // =========================================================================
+
+  const addTask = useCallback(
+    (
+      data: Omit<TaskItem, 'id' | 'created_at' | 'status_updated_at' | 'sort_order'>
+    ): TaskItem => {
+      const now = new Date().toISOString();
+      const newId = generateId('task');
+      const created: TaskItem = {
+        ...data,
+        id: newId,
+        title: data.title.trim(),
+        note: data.note.trim(),
+        schedule_item_id: data.schedule_item_id || null,
+        trade_id: data.trade_id ?? null,
+        follow_up_date:
+          data.follow_up_date && DATE_PATTERN.test(data.follow_up_date)
+            ? data.follow_up_date
+            : null,
+        sort_order: 1,
+        created_at: now,
+        status_updated_at: now,
+      };
+
+      setTasks((prev) => {
+        const siblings = created.schedule_item_id
+          ? prev.filter((t) => t.schedule_item_id === created.schedule_item_id)
+          : prev;
+        const maxOrder = siblings.reduce((max, t) => Math.max(max, t.sort_order), 0);
+        return [...prev, { ...created, sort_order: maxOrder + 1 }];
+      });
+
+      showToast(`Added task "${created.title}"`);
+      return created;
+    },
+    [showToast]
+  );
+
+  const updateTask = useCallback(
+    (id: string, patch: Partial<Omit<TaskItem, 'id' | 'created_at'>>) => {
+      const now = new Date().toISOString();
+      setTasks((prev) =>
+        prev.map((task) => {
+          if (task.id !== id) return task;
+          const statusOrWaitingChanged =
+            (patch.status !== undefined && patch.status !== task.status) ||
+            (patch.waiting_on !== undefined && patch.waiting_on !== task.waiting_on);
+
+          return {
+            ...task,
+            ...patch,
+            title: patch.title !== undefined ? patch.title.trim() : task.title,
+            note: patch.note !== undefined ? patch.note.trim() : task.note,
+            status_updated_at: statusOrWaitingChanged
+              ? now
+              : patch.status_updated_at ?? task.status_updated_at,
+          };
+        })
+      );
+    },
+    []
+  );
+
+  const deleteTask = useCallback(
+    (id: string) => {
+      const target = tasks.find((t) => t.id === id);
+      setTasks((prev) => prev.filter((t) => t.id !== id));
+      setDocuments((prev) =>
+        prev.map((d) => (d.task_id === id ? { ...d, task_id: null } : d))
+      );
+      if (target) {
+        showToast(`Deleted task "${target.title}"`);
+      }
+    },
+    [tasks, showToast]
+  );
+
+  const completeTask = useCallback(
+    (id: string) => {
+      const target = tasks.find((t) => t.id === id);
+      if (!target || target.status === 'done') return;
+
+      const previousStatus = target.status;
+      const previousUpdated = target.status_updated_at;
+      const now = new Date().toISOString();
+
+      // Determine what becomes active next for parent schedule_item (never auto-completing parent)
+      let toastMessage = `Completed "${target.title}"`;
+      if (target.schedule_item_id) {
+        const parent = scheduleItems.find((s) => s.id === target.schedule_item_id);
+        const remainingOpenSiblings = tasks
+          .filter(
+            (t) =>
+              t.schedule_item_id === target.schedule_item_id &&
+              t.id !== id &&
+              t.status === 'open'
+          )
+          .sort((a, b) => {
+            if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
+            return a.created_at.localeCompare(b.created_at);
+          });
+
+        if (remainingOpenSiblings.length > 0) {
+          const nextUp = remainingOpenSiblings[0];
+          toastMessage = `Up next → ${nextUp.title}${nextUp.waiting_on ? ' (Waiting)' : ''}`;
+        } else if (parent) {
+          toastMessage = `All prep done for ${parent.title}`;
+        }
+      }
+
+      setTasks((prev) =>
+        prev.map((t) =>
+          t.id === id ? { ...t, status: 'done', status_updated_at: now } : t
+        )
+      );
+
+      showToast(toastMessage, 'Undo', () => {
+        setTasks((prev) =>
+          prev.map((t) =>
+            t.id === id
+              ? { ...t, status: previousStatus, status_updated_at: previousUpdated }
+              : t
+          )
+        );
+      });
+    },
+    [tasks, scheduleItems, showToast]
+  );
+
+  const reopenTask = useCallback(
+    (id: string) => {
+      const target = tasks.find((t) => t.id === id);
+      setTasks((prev) =>
+        prev.map((t) =>
+          t.id === id
+            ? { ...t, status: 'open', status_updated_at: new Date().toISOString() }
+            : t
+        )
+      );
+      showToast(target ? `Reopened "${target.title}"` : 'Reopened task');
+    },
+    [tasks, showToast]
+  );
+
+  const toggleTaskWaiting = useCallback(
+    (id: string, waitingOn: boolean, updatedNote?: string) => {
+      const now = new Date().toISOString();
+      setTasks((prev) =>
+        prev.map((t) =>
+          t.id === id
+            ? {
+                ...t,
+                waiting_on: waitingOn,
+                note: updatedNote !== undefined ? updatedNote.trim() : t.note,
+                status_updated_at: now,
+              }
+            : t
+        )
+      );
+      showToast(waitingOn ? 'Moved to Waiting' : 'Moved to My Turn (Next)');
+    },
+    [showToast]
+  );
+
+  const snoozeTask = useCallback(
+    (id: string, followUpDate: string | null, noteAppend?: string) => {
+      const cleanDate =
+        followUpDate && DATE_PATTERN.test(followUpDate) ? followUpDate : null;
+      const extraNote = noteAppend?.trim() ?? '';
+      const todayStamp = formatShortDate(getTodayString());
+
+      setTasks((prev) =>
+        prev.map((t) => {
+          if (t.id !== id) return t;
+          let nextNote = t.note;
+          if (extraNote) {
+            const stamped = `[${todayStamp}] ${extraNote}`;
+            nextNote = t.note ? `${t.note} · ${stamped}` : stamped;
+          }
+          return {
+            ...t,
+            follow_up_date: cleanDate,
+            note: nextNote,
+          };
+        })
+      );
+
+      if (cleanDate) {
+        showToast(`Snoozed until ${formatShortDate(cleanDate)}`);
+      } else {
+        showToast('Brought back to Next');
+      }
+    },
+    [showToast]
+  );
+
+  const promoteRadarTaskToNext = useCallback(
+    (id: string) => {
+      const target = tasks.find((t) => t.id === id);
+      setTasks((prev) =>
+        prev.map((t) =>
+          t.id === id
+            ? {
+                ...t,
+                status: 'open',
+                waiting_on: false,
+                follow_up_date: null,
+                status_updated_at: new Date().toISOString(),
+              }
+            : t
+        )
+      );
+      showToast(target ? `Promoted "${target.title}" to Next` : 'Promoted to Next');
+    },
+    [tasks, showToast]
+  );
+
+  const convertRadarTaskToScheduleItem = useCallback(
+    (id: string): ScheduleItem | null => {
+      const target = tasks.find((t) => t.id === id);
+      if (!target) return null;
+
+      const fallbackTradeId = trades[0]?.id ?? DEFAULT_TRADES[0].id;
+      const parentSched = target.schedule_item_id
+        ? scheduleItems.find((s) => s.id === target.schedule_item_id)
+        : null;
+      const resolvedTradeId =
+        target.trade_id || parentSched?.trade_id || fallbackTradeId;
+
+      const now = new Date().toISOString();
+      const newSched: ScheduleItem = {
+        id: generateId('sched'),
+        project_id: target.project_id,
+        trade_id: resolvedTradeId,
+        title: target.title,
+        owner_type: 'sub',
+        duration_days: 1,
+        sort_order: 1,
+        stage: 'planned',
+        start_date: null,
+        depends_on: [],
+        status: 'open',
+        note: target.note,
+        created_at: now,
+        updated_at: now,
+      };
+
+      setScheduleItems((prev) => {
+        const maxOrder = prev.reduce((max, s) => Math.max(max, s.sort_order), 0);
+        return [...prev, { ...newSched, sort_order: maxOrder + 1 }];
+      });
+      setTasks((prev) => prev.filter((t) => t.id !== id));
+      showToast(`Converted "${target.title}" to Schedule Item`);
+      return newSched;
+    },
+    [tasks, trades, scheduleItems, showToast]
+  );
+
+  const reorderChildTask = useCallback(
+    (taskId: string, direction: 'up' | 'down', siblingIds: string[]) => {
+      const currentIdx = siblingIds.indexOf(taskId);
+      if (currentIdx === -1) return;
+      const swapIdx = direction === 'up' ? currentIdx - 1 : currentIdx + 1;
+      if (swapIdx < 0 || swapIdx >= siblingIds.length) return;
+      const swapId = siblingIds[swapIdx];
+
+      setTasks((prev) => {
+        const reindexed = new Map<string, number>();
+        siblingIds.forEach((sid, idx) => reindexed.set(sid, (idx + 1) * 10));
+        const aOrder = reindexed.get(taskId)!;
+        const bOrder = reindexed.get(swapId)!;
+        reindexed.set(taskId, bOrder);
+        reindexed.set(swapId, aOrder);
+
+        return prev.map((t) =>
+          reindexed.has(t.id) ? { ...t, sort_order: reindexed.get(t.id)! } : t
+        );
+      });
+    },
+    []
+  );
+
+  const promoteTaskToFront = useCallback(
+    (taskId: string) => {
+      const target = tasks.find((t) => t.id === taskId);
+      if (!target || !target.schedule_item_id) return;
+
+      setTasks((prev) => {
+        const openSiblings = prev
+          .filter(
+            (t) =>
+              t.schedule_item_id === target.schedule_item_id &&
+              t.status === 'open' &&
+              t.id !== taskId
+          )
+          .sort((a, b) => a.sort_order - b.sort_order);
+
+        const orderMap = new Map<string, number>();
+        orderMap.set(taskId, 10);
+        openSiblings.forEach((s, idx) => orderMap.set(s.id, (idx + 2) * 10));
+
+        return prev.map((t) =>
+          orderMap.has(t.id) ? { ...t, sort_order: orderMap.get(t.id)! } : t
+        );
+      });
+
+      showToast(`"${target.title}" is now #1 active step`);
+    },
+    [tasks, showToast]
+  );
+
+  // =========================================================================
+  // DOCUMENT CRUD
+  // =========================================================================
+
   const addDocument = useCallback(
     (data: Omit<ProjectDocument, 'id' | 'updated_at'>): ProjectDocument | null => {
       const safeUrl = sanitizeExternalUrl(data.url);
@@ -699,7 +1338,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         title: cleanTitle,
         url: safeUrl,
         note: data.note.trim(),
-        item_id: data.item_id || null,
+        schedule_item_id: data.schedule_item_id || null,
+        task_id: data.task_id || null,
         updated_at: new Date().toISOString(),
       };
 
@@ -749,17 +1389,27 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [showToast]
   );
 
-  const linkDocumentToItem = useCallback((docId: string, itemId: string | null) => {
-    setDocuments((prev) =>
-      prev.map((doc) =>
-        doc.id === docId
-          ? { ...doc, item_id: itemId, updated_at: new Date().toISOString() }
-          : doc
-      )
-    );
-  }, []);
+  const linkDocumentToScheduleItem = useCallback(
+    (docId: string, scheduleItemId: string | null) => {
+      setDocuments((prev) =>
+        prev.map((doc) =>
+          doc.id === docId
+            ? {
+                ...doc,
+                schedule_item_id: scheduleItemId,
+                updated_at: new Date().toISOString(),
+              }
+            : doc
+        )
+      );
+    },
+    []
+  );
 
-  // Project CRUD
+  // =========================================================================
+  // PROJECT & TRADE CRUD
+  // =========================================================================
+
   const addProject = useCallback(
     (name: string, shortCode: string) => {
       const cleanName = name.trim();
@@ -791,16 +1441,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const fallbackProject = projects.find((p) => p.id !== id);
       if (!fallbackProject) return { ok: false, error: 'Unable to delete project.' };
 
-      setItems((prev) =>
-        prev.map((item) =>
-          item.project_id === id ? { ...item, project_id: fallbackProject.id } : item
-        )
+      setScheduleItems((prev) =>
+        prev.map((s) => (s.project_id === id ? { ...s, project_id: fallbackProject.id } : s))
+      );
+      setTasks((prev) =>
+        prev.map((t) => (t.project_id === id ? { ...t, project_id: fallbackProject.id } : t))
       );
       setDocuments((prev) =>
-        prev.map((doc) =>
-          doc.project_id === id
-            ? { ...doc, project_id: fallbackProject.id, item_id: null }
-            : doc
+        prev.map((d) =>
+          d.project_id === id
+            ? { ...d, project_id: fallbackProject.id, schedule_item_id: null, task_id: null }
+            : d
         )
       );
       setProjects((prev) => prev.filter((p) => p.id !== id));
@@ -810,7 +1461,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [projects, showToast]
   );
 
-  // Trade CRUD
   const addTrade = useCallback(
     (name: string, color: string) => {
       const cleanName = name.trim();
@@ -840,15 +1490,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const fallbackTrade = trades.find((t) => t.id !== id);
       if (!fallbackTrade) return { ok: false, error: 'Unable to delete trade.' };
 
-      setItems((prev) =>
-        prev.map((item) =>
-          item.trade_id === id ? { ...item, trade_id: fallbackTrade.id } : item
-        )
+      setScheduleItems((prev) =>
+        prev.map((s) => (s.trade_id === id ? { ...s, trade_id: fallbackTrade.id } : s))
+      );
+      setTasks((prev) =>
+        prev.map((t) => (t.trade_id === id ? { ...t, trade_id: fallbackTrade.id } : t))
       );
       setDocuments((prev) =>
-        prev.map((doc) =>
-          doc.trade_id === id ? { ...doc, trade_id: fallbackTrade.id } : doc
-        )
+        prev.map((d) => (d.trade_id === id ? { ...d, trade_id: fallbackTrade.id } : d))
       );
       setTrades((prev) => prev.filter((t) => t.id !== id));
       showToast(`Removed trade (reassigned records to ${fallbackTrade.name})`);
@@ -857,31 +1506,32 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [trades, showToast]
   );
 
+  // =========================================================================
+  // BACKUP / RESTORE / SAMPLE DATA
+  // =========================================================================
+
   const exportJson = useCallback((): ExportPayload => {
     return {
-      version: 2,
+      version: 3,
       exported_at: new Date().toISOString(),
       projects,
       trades,
-      items,
+      schedule_items: scheduleItems,
+      tasks,
       documents,
     };
-  }, [projects, trades, items, documents]);
+  }, [projects, trades, scheduleItems, tasks, documents]);
 
   const importJson = useCallback(
     (raw: unknown): { ok: boolean; error?: string } => {
       if (!raw || typeof raw !== 'object') {
         return { ok: false, error: 'Invalid JSON file format.' };
       }
-      const data = raw as Partial<ExportPayload>;
-      if (
-        !Array.isArray(data.projects) ||
-        !Array.isArray(data.trades) ||
-        !Array.isArray(data.items)
-      ) {
+      const data = raw as Record<string, unknown>;
+      if (!Array.isArray(data.projects) || !Array.isArray(data.trades)) {
         return {
           ok: false,
-          error: 'JSON must include top-level "projects", "trades", and "items" arrays.',
+          error: 'JSON must include top-level "projects" and "trades" arrays.',
         };
       }
       if (data.projects.length === 0 || data.trades.length === 0) {
@@ -893,79 +1543,134 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       const cleanProjects = normalizeProjects(data.projects);
       const cleanTrades = normalizeTrades(data.trades);
-      const cleanItems = normalizeItems(data.items, cleanProjects, cleanTrades);
-      const cleanDocs = normalizeDocuments(
-        Array.isArray(data.documents) ? data.documents : [],
-        cleanProjects,
-        cleanTrades
-      );
 
-      setProjects(cleanProjects);
-      setTrades(cleanTrades);
-      setItems(cleanItems);
-      setDocuments(cleanDocs);
-      try {
-        localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
-        localStorage.setItem(STORAGE_KEYS.DOCS_SEEDED, 'true');
-      } catch {
-        // ignore
+      // New two-table schema
+      if (Array.isArray(data.schedule_items) && Array.isArray(data.tasks)) {
+        const cleanSchedule = normalizeScheduleItems(
+          data.schedule_items,
+          cleanProjects,
+          cleanTrades
+        );
+        const scheduleIdSet = new Set(cleanSchedule.map((s) => s.id));
+        const cleanTasks = normalizeTasks(data.tasks, cleanProjects, scheduleIdSet);
+        const taskMap = new Map(cleanTasks.map((t) => [t.id, t]));
+        const cleanDocs = normalizeDocuments(
+          Array.isArray(data.documents) ? data.documents : [],
+          cleanProjects,
+          cleanTrades,
+          scheduleIdSet,
+          taskMap
+        );
+
+        setProjects(cleanProjects);
+        setTrades(cleanTrades);
+        setScheduleItems(cleanSchedule);
+        setTasks(cleanTasks);
+        setDocuments(cleanDocs);
+        try {
+          localStorage.setItem(STORAGE_KEYS.INITIALIZED_V2, 'true');
+        } catch {
+          // ignore
+        }
+        showToast(
+          `Restored ${cleanSchedule.length} schedule items, ${cleanTasks.length} tasks & ${cleanDocs.length} docs`
+        );
+        return { ok: true };
       }
-      showToast(
-        `Restored ${cleanItems.length} items & ${cleanDocs.length} docs from backup`
-      );
-      return { ok: true };
+
+      // Legacy single-table `items` schema support
+      if (Array.isArray(data.items)) {
+        const migrated = migrateLegacyItemsPayload(
+          data.items,
+          cleanProjects,
+          cleanTrades,
+          Array.isArray(data.documents) ? data.documents : []
+        );
+        setProjects(cleanProjects);
+        setTrades(cleanTrades);
+        setScheduleItems(migrated.scheduleItems);
+        setTasks(migrated.tasks);
+        setDocuments(migrated.documents);
+        try {
+          localStorage.setItem(STORAGE_KEYS.INITIALIZED_V2, 'true');
+        } catch {
+          // ignore
+        }
+        showToast(
+          `Migrated backup: ${migrated.scheduleItems.length} schedule items, ${migrated.tasks.length} tasks`
+        );
+        return { ok: true };
+      }
+
+      return {
+        ok: false,
+        error:
+          'JSON must include "schedule_items" & "tasks" (or legacy "items") arrays.',
+      };
     },
     [showToast]
   );
 
   const clearSampleData = useCallback(() => {
-    setItems([]);
+    setScheduleItems([]);
+    setTasks([]);
     setDocuments([]);
     try {
-      localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
-      localStorage.setItem(STORAGE_KEYS.DOCS_SEEDED, 'true');
+      localStorage.setItem(STORAGE_KEYS.INITIALIZED_V2, 'true');
     } catch {
       // ignore
     }
-    showToast('Cleared all items and documents');
+    showToast('Cleared all schedule items, tasks, and documents');
   }, [showToast]);
 
   const reloadSampleData = useCallback(() => {
     setProjects(DEFAULT_PROJECTS);
     setTrades(DEFAULT_TRADES);
-    setItems(createSampleItems());
+    setScheduleItems(createSampleScheduleItems());
+    setTasks(createSampleTasks());
     setDocuments(createSampleDocuments());
     try {
-      localStorage.setItem(STORAGE_KEYS.INITIALIZED, 'true');
-      localStorage.setItem(STORAGE_KEYS.DOCS_SEEDED, 'true');
+      localStorage.setItem(STORAGE_KEYS.INITIALIZED_V2, 'true');
     } catch {
       // ignore
     }
-    showToast('Loaded sample items and documents');
+    showToast('Loaded sample data');
   }, [showToast]);
 
   const value: StoreContextValue = {
     projects,
     trades,
-    items,
+    scheduleItems,
+    tasks,
     documents,
     theme,
     toast,
+    hasLegacyBackup,
+    getLegacyBackupRaw,
     dismissToast,
     setTheme,
-    addItem,
-    updateItem,
-    deleteItem,
-    markItemDone,
-    restoreItem,
-    moveItemStatus,
-    addToSchedulePlanned,
-    setItemScheduledDate,
+    addScheduleItem,
+    updateScheduleItem,
+    deleteScheduleItem,
+    markScheduleItemDone,
+    reopenScheduleItem,
+    setScheduleItemStartDate,
     reorderScheduleItem,
+    addTask,
+    updateTask,
+    deleteTask,
+    completeTask,
+    reopenTask,
+    toggleTaskWaiting,
+    snoozeTask,
+    promoteRadarTaskToNext,
+    convertRadarTaskToScheduleItem,
+    reorderChildTask,
+    promoteTaskToFront,
     addDocument,
     updateDocument,
     deleteDocument,
-    linkDocumentToItem,
+    linkDocumentToScheduleItem,
     addProject,
     updateProject,
     deleteProject,

@@ -9,7 +9,14 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import { DOC_TYPES, DocType, Project, ProjectDocument, Trade, WorkItem } from '../types';
+import {
+  DOC_TYPES,
+  DocType,
+  Project,
+  ProjectDocument,
+  ScheduleItem,
+  Trade,
+} from '../types';
 import { getDisplayHost, sanitizeExternalUrl } from '../utils/url';
 
 interface DocsTabProps {
@@ -19,13 +26,20 @@ interface DocsTabProps {
   onChangeTradeFilter: (tradeId: string) => void;
   projectMap: Map<string, Project>;
   tradeMap: Map<string, Trade>;
-  itemMap: Map<string, WorkItem>;
+  scheduleMap: Map<string, ScheduleItem>;
   onAddDoc: () => void;
   onEditDoc: (doc: ProjectDocument) => void;
-  onOpenLinkedItem: (item: WorkItem) => void;
+  onOpenLinkedScheduleItem: (item: ScheduleItem) => void;
 }
 
-const QUICK_DOC_TYPES: DocType[] = ['Contract', 'Proposal', 'Cost Sheet', 'CO', 'Plan/Spec', 'Other'];
+const QUICK_DOC_TYPES: DocType[] = [
+  'Contract',
+  'Proposal',
+  'Cost Sheet',
+  'CO',
+  'Plan/Spec',
+  'Other',
+];
 
 export const DocsTab: React.FC<DocsTabProps> = ({
   documents,
@@ -34,10 +48,10 @@ export const DocsTab: React.FC<DocsTabProps> = ({
   onChangeTradeFilter,
   projectMap,
   tradeMap,
-  itemMap,
+  scheduleMap,
   onAddDoc,
   onEditDoc,
-  onOpenLinkedItem,
+  onOpenLinkedScheduleItem,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [docTypeFilter, setDocTypeFilter] = useState<DocType | 'ALL'>('ALL');
@@ -50,7 +64,9 @@ export const DocsTab: React.FC<DocsTabProps> = ({
         if (!q) return true;
         const proj = projectMap.get(doc.project_id);
         const trade = tradeMap.get(doc.trade_id);
-        const linkedItem = doc.item_id ? itemMap.get(doc.item_id) : null;
+        const linkedSched = doc.schedule_item_id
+          ? scheduleMap.get(doc.schedule_item_id)
+          : null;
         return (
           doc.title.toLowerCase().includes(q) ||
           doc.note.toLowerCase().includes(q) ||
@@ -59,24 +75,23 @@ export const DocsTab: React.FC<DocsTabProps> = ({
           (proj?.name.toLowerCase().includes(q) ?? false) ||
           (proj?.short_code.toLowerCase().includes(q) ?? false) ||
           (trade?.name.toLowerCase().includes(q) ?? false) ||
-          (linkedItem?.title.toLowerCase().includes(q) ?? false)
+          (linkedSched?.title.toLowerCase().includes(q) ?? false)
         );
       })
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-  }, [documents, docTypeFilter, searchQuery, projectMap, tradeMap, itemMap]);
+  }, [documents, docTypeFilter, searchQuery, projectMap, tradeMap, scheduleMap]);
 
   return (
     <div className="space-y-4">
       {/* Top Action + Search + Trade Filter Bar */}
       <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
-        {/* Search Input */}
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-[#94a3b8]" />
           <input
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search contracts, proposals, cost sheets, or notes..."
+            placeholder="Search contracts, proposals, cost sheets, or scopes..."
             className="min-h-[42px] w-full rounded-xl border border-slate-200 bg-white pl-9 pr-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#f8fafc] dark:placeholder:text-slate-500"
           />
           {searchQuery && (
@@ -91,7 +106,6 @@ export const DocsTab: React.FC<DocsTabProps> = ({
           )}
         </div>
 
-        {/* Inline Trade Filter + Add Doc CTA */}
         <div className="flex items-center gap-2">
           <div className="relative flex-1 sm:flex-none">
             <Filter className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 dark:text-[#94a3b8]" />
@@ -171,7 +185,7 @@ export const DocsTab: React.FC<DocsTabProps> = ({
           <button
             type="button"
             onClick={onAddDoc}
-            className="mt-5 inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#36784a] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#2c633d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#36784a]"
+            className="mt-5 inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#36784a] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#2c633d]"
           >
             <Plus className="h-4 w-4" />
             <span>Add First Doc</span>
@@ -182,7 +196,9 @@ export const DocsTab: React.FC<DocsTabProps> = ({
           {filteredDocs.map((doc) => {
             const project = projectMap.get(doc.project_id);
             const trade = tradeMap.get(doc.trade_id);
-            const linkedItem = doc.item_id ? itemMap.get(doc.item_id) : null;
+            const linkedSched = doc.schedule_item_id
+              ? scheduleMap.get(doc.schedule_item_id)
+              : null;
             const safeUrl = sanitizeExternalUrl(doc.url);
             const hostLabel = safeUrl ? getDisplayHost(safeUrl) : 'Invalid URL';
 
@@ -191,7 +207,6 @@ export const DocsTab: React.FC<DocsTabProps> = ({
                 key={doc.id}
                 className="group relative flex flex-col justify-between rounded-xl border border-slate-200 bg-white transition-colors hover:border-slate-300 dark:border-[#334155] dark:bg-[#1e293b] dark:hover:border-slate-600"
               >
-                {/* Tappable Main Link Area */}
                 <a
                   href={safeUrl ?? '#'}
                   target="_blank"
@@ -199,9 +214,8 @@ export const DocsTab: React.FC<DocsTabProps> = ({
                   onClick={(e) => {
                     if (!safeUrl) e.preventDefault();
                   }}
-                  className="block flex-1 p-3.5 pr-12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#36784a] rounded-xl"
+                  className="block flex-1 rounded-xl p-3.5 pr-12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#36784a]"
                 >
-                  {/* Top Metadata Row: Project badge, Trade color pill, Doc Type tag */}
                   <div className="flex flex-wrap items-center gap-1.5 text-xs">
                     <span className="font-mono-tabular rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-bold text-slate-700 dark:bg-[#0f172a] dark:text-slate-200">
                       {project?.short_code ?? '—'}
@@ -219,7 +233,6 @@ export const DocsTab: React.FC<DocsTabProps> = ({
                     </span>
                   </div>
 
-                  {/* Title + External Link Affordance */}
                   <div className="mt-2 flex items-start gap-1.5">
                     <h3 className="text-[15px] font-semibold leading-snug text-slate-900 group-hover:text-[#36784a] dark:text-[#f8fafc] dark:group-hover:text-emerald-300">
                       {doc.title}
@@ -227,20 +240,17 @@ export const DocsTab: React.FC<DocsTabProps> = ({
                     <ExternalLink className="mt-1 h-3.5 w-3.5 shrink-0 text-slate-400 transition-colors group-hover:text-[#36784a] dark:text-[#94a3b8] dark:group-hover:text-emerald-300" />
                   </div>
 
-                  {/* Note */}
                   {doc.note && (
                     <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-500 dark:text-[#94a3b8]">
                       {doc.note}
                     </p>
                   )}
 
-                  {/* Host domain hint */}
                   <div className="mt-2 text-[11px] font-medium text-slate-400 dark:text-slate-500">
                     {hostLabel}
                   </div>
                 </a>
 
-                {/* Edit Button (top-right, stops link propagation) */}
                 <button
                   type="button"
                   onClick={(e) => {
@@ -253,20 +263,19 @@ export const DocsTab: React.FC<DocsTabProps> = ({
                   <Pencil className="h-4 w-4" />
                 </button>
 
-                {/* Optional Linked Item Strip */}
-                {linkedItem && (
+                {linkedSched && (
                   <div className="border-t border-slate-100 px-3.5 py-2 dark:border-[#334155]/70">
                     <button
                       type="button"
-                      onClick={() => onOpenLinkedItem(linkedItem)}
+                      onClick={() => onOpenLinkedScheduleItem(linkedSched)}
                       className="flex w-full items-center gap-1.5 text-left text-xs text-slate-500 transition-colors hover:text-[#36784a] dark:text-[#94a3b8] dark:hover:text-emerald-300"
                     >
                       <Link2 className="h-3.5 w-3.5 shrink-0" />
                       <span className="truncate font-medium">
-                        Linked: {linkedItem.title}
+                        Scope: {linkedSched.title}
                       </span>
-                      <span className="ml-auto shrink-0 text-[11px] opacity-75">
-                        {linkedItem.status}
+                      <span className="ml-auto shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-500 dark:bg-[#0f172a] dark:text-slate-400">
+                        {linkedSched.status === 'done' ? 'Done' : linkedSched.stage}
                       </span>
                     </button>
                   </div>
