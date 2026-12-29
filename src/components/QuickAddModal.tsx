@@ -4,6 +4,8 @@ import {
   CalendarRange,
   CheckCircle2,
   CheckSquare,
+  MapPin,
+  Phone,
   RotateCcw,
   Trash2,
   X,
@@ -11,14 +13,18 @@ import {
 import { useStore } from '../context/StoreContext';
 import {
   DURATION_PRESETS,
+  LocationTag,
   OwnerType,
   ScheduleStage,
   TaskItem,
+  TaskPriority,
 } from '../types';
 import {
+  addDaysToDateString,
   formatDurationLabel,
   formatShortDate,
   getEstimatedEndDate,
+  getTodayString,
 } from '../utils/dates';
 
 export type QuickAddMode = 'task' | 'schedule';
@@ -29,6 +35,7 @@ interface QuickAddModalProps {
   editingTask: TaskItem | null;
   defaultMode: QuickAddMode;
   defaultTaskBucket?: TaskBucketChoice;
+  defaultLocationTag?: LocationTag;
   defaultProjectId: string;
   defaultTradeId: string;
   defaultDate?: string | null;
@@ -40,6 +47,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   editingTask,
   defaultMode,
   defaultTaskBucket = 'next',
+  defaultLocationTag = null,
   defaultProjectId,
   defaultTradeId,
   defaultDate = null,
@@ -65,6 +73,9 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   const [taskScheduleId, setTaskScheduleId] = useState<string>('');
   const [taskTradeId, setTaskTradeId] = useState<string>(defaultTradeId);
   const [taskBucket, setTaskBucket] = useState<TaskBucketChoice>(defaultTaskBucket);
+  const [taskPriority, setTaskPriority] = useState<TaskPriority>('medium');
+  const [taskLocation, setTaskLocation] = useState<LocationTag>(defaultLocationTag);
+  const [taskDueDate, setTaskDueDate] = useState('');
   const [taskFollowUp, setTaskFollowUp] = useState('');
   const [taskNote, setTaskNote] = useState('');
   const [confirmDeleteTask, setConfirmDeleteTask] = useState(false);
@@ -97,6 +108,9 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
           ? 'waiting'
           : 'next'
       );
+      setTaskPriority(editingTask.priority ?? 'medium');
+      setTaskLocation(editingTask.location_tag ?? null);
+      setTaskDueDate(editingTask.due_date ?? '');
       setTaskFollowUp(editingTask.follow_up_date ?? '');
       setTaskNote(editingTask.note);
       return;
@@ -113,6 +127,9 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
     setTaskScheduleId('');
     setTaskTradeId(fallbackTrade);
     setTaskBucket(defaultTaskBucket);
+    setTaskPriority('medium');
+    setTaskLocation(defaultLocationTag);
+    setTaskDueDate('');
     setTaskFollowUp('');
     setTaskNote('');
 
@@ -131,6 +148,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
     editingTask,
     defaultMode,
     defaultTaskBucket,
+    defaultLocationTag,
     defaultProjectId,
     defaultTradeId,
     defaultDate,
@@ -160,6 +178,9 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   }, [scheduleItems, schedProjectId]);
 
   if (!isOpen) return null;
+
+  const today = getTodayString();
+  const tomorrow = addDaysToDateString(today, 1);
 
   const parsedDuration = (() => {
     const num = Number(schedDuration);
@@ -195,6 +216,9 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
       title: taskTitle.trim(),
       waiting_on: waitingOn,
       status,
+      priority: taskPriority,
+      due_date: taskDueDate || null,
+      location_tag: taskLocation,
       follow_up_date: taskFollowUp || null,
       note: taskNote.trim(),
     } as const;
@@ -234,21 +258,21 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/75 backdrop-blur-xs sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/70 backdrop-blur-xs sm:items-center sm:p-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby="quick-add-title"
     >
       <div
-        className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:max-w-lg sm:rounded-2xl dark:border-[#334155] dark:bg-[#1e293b]"
+        className="flex max-h-[94dvh] w-full flex-col overflow-hidden rounded-t-xl border border-[#d1dad5] bg-white shadow-2xl sm:max-w-lg sm:rounded-xl dark:border-[#334155] dark:bg-[#1e293b]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 dark:border-[#334155]">
+        <div className="flex items-center justify-between border-b border-[#d1dad5] px-4 py-2.5 dark:border-[#334155]">
           <h2
             id="quick-add-title"
-            className="text-base font-bold text-slate-900 dark:text-[#f8fafc]"
+            className="text-[17px] font-bold text-[#111a16] dark:text-[#f8fafc]"
           >
             {editingTask ? 'Edit Task' : 'Quick Add'}
           </h2>
@@ -256,7 +280,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-[#94a3b8] dark:hover:bg-[#0f172a] dark:hover:text-white"
+            className="flex h-10 w-10 items-center justify-center rounded-lg text-[#42524a] transition-colors hover:bg-[#f2f5f3] hover:text-[#111a16] dark:text-[#94a3b8] dark:hover:bg-[#0f172a] dark:hover:text-white"
           >
             <X className="h-5 w-5" />
           </button>
@@ -264,15 +288,15 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
 
         {/* Mode Toggle when Adding New */}
         {!editingTask && (
-          <div className="border-b border-slate-200 px-5 py-2.5 dark:border-[#334155]">
-            <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-[#0f172a]">
+          <div className="border-b border-[#d1dad5] px-4 py-2 dark:border-[#334155]">
+            <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#f2f5f3] p-0.5 dark:bg-[#0f172a]">
               <button
                 type="button"
                 onClick={() => setMode('task')}
-                className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors ${
+                className={`inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-md text-[13px] font-bold transition-colors ${
                   mode === 'task'
-                    ? 'bg-[#36784a] text-white'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-[#94a3b8] dark:hover:text-white'
+                    ? 'bg-[#80ad95] text-[#0c1d14]'
+                    : 'text-[#42524a] hover:text-[#111a16] dark:text-[#94a3b8] dark:hover:text-white'
                 }`}
               >
                 <CheckSquare className="h-4 w-4" />
@@ -281,10 +305,10 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
               <button
                 type="button"
                 onClick={() => setMode('schedule')}
-                className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors ${
+                className={`inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-md text-[13px] font-bold transition-colors ${
                   mode === 'schedule'
-                    ? 'bg-[#36784a] text-white'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-[#94a3b8] dark:hover:text-white'
+                    ? 'bg-[#80ad95] text-[#0c1d14]'
+                    : 'text-[#42524a] hover:text-[#111a16] dark:text-[#94a3b8] dark:hover:text-white'
                 }`}
               >
                 <CalendarRange className="h-4 w-4" />
@@ -301,7 +325,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
           <form
             id="quick-add-form"
             onSubmit={handleTaskSubmit}
-            className="flex-1 space-y-4 overflow-y-auto px-5 py-4"
+            className="flex-1 space-y-3.5 overflow-y-auto px-4 py-3.5"
           >
             {editingTask && (
               <div>
@@ -312,7 +336,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                       completeTask(editingTask.id);
                       onClose();
                     }}
-                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#36784a] px-4 py-2 text-sm font-bold text-white hover:bg-[#2c633d]"
+                    className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg bg-[#80ad95] px-4 py-2 text-[14px] font-bold text-[#0c1d14] hover:bg-[#6d9b83]"
                   >
                     <CheckCircle2 className="h-4 w-4" />
                     <span>Mark Task Complete</span>
@@ -324,7 +348,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                       reopenTask(editingTask.id);
                       onClose();
                     }}
-                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#36784a] bg-[#36784a]/10 px-4 py-2 text-sm font-bold text-[#36784a] hover:bg-[#36784a] hover:text-white dark:text-emerald-300"
+                    className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg border border-[#80ad95] bg-[#80ad95]/15 px-4 py-2 text-[14px] font-bold text-[#2e6c4a] hover:bg-[#80ad95] hover:text-[#0c1d14] dark:text-[#80ad95]"
                   >
                     <RotateCcw className="h-4 w-4" />
                     <span>Reopen Task</span>
@@ -334,7 +358,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
             )}
 
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-[#94a3b8]">
+              <label className="mb-1 block text-[13px] font-semibold text-[#42524a] dark:text-[#94a3b8]">
                 Task Title
               </label>
               <input
@@ -343,24 +367,111 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                 autoFocus={!editingTask}
                 value={taskTitle}
                 onChange={(e) => setTaskTitle(e.target.value)}
-                placeholder="e.g., Get revised framing proposal, Confirm walkthrough..."
-                className="min-h-[42px] w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
+                placeholder="e.g., Approve mortar sample, Call mason for revised quote..."
+                className="min-h-[42px] w-full rounded-lg border border-[#d1dad5] bg-white px-3 text-[15px] font-semibold text-[#111a16] placeholder:font-normal placeholder:text-[#42524a]/60 focus:border-[#80ad95] focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
               />
+            </div>
+
+            {/* Priority + Location Tag Row */}
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-[13px] font-semibold text-[#42524a] dark:text-[#94a3b8]">
+                  Priority
+                </label>
+                <div className="grid grid-cols-3 gap-1 rounded-lg border border-[#d1dad5] bg-[#f2f5f3] p-0.5 dark:border-[#334155] dark:bg-[#0f172a]">
+                  <button
+                    type="button"
+                    onClick={() => setTaskPriority('high')}
+                    className={`min-h-[34px] rounded text-[12px] font-bold transition-colors ${
+                      taskPriority === 'high'
+                        ? 'bg-[#dc2626] text-white'
+                        : 'text-[#42524a] dark:text-[#94a3b8]'
+                    }`}
+                  >
+                    High
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTaskPriority('medium')}
+                    className={`min-h-[34px] rounded text-[12px] font-bold transition-colors ${
+                      taskPriority === 'medium'
+                        ? 'bg-[#80ad95] text-[#0c1d14]'
+                        : 'text-[#42524a] dark:text-[#94a3b8]'
+                    }`}
+                  >
+                    Med
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTaskPriority('low')}
+                    className={`min-h-[34px] rounded text-[12px] font-bold transition-colors ${
+                      taskPriority === 'low'
+                        ? 'bg-[#42524a] text-white dark:bg-slate-600'
+                        : 'text-[#42524a] dark:text-[#94a3b8]'
+                    }`}
+                  >
+                    Low
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[13px] font-semibold text-[#42524a] dark:text-[#94a3b8]">
+                  Location Tag
+                </label>
+                <div className="grid grid-cols-3 gap-1 rounded-lg border border-[#d1dad5] bg-[#f2f5f3] p-0.5 dark:border-[#334155] dark:bg-[#0f172a]">
+                  <button
+                    type="button"
+                    onClick={() => setTaskLocation('site')}
+                    className={`inline-flex min-h-[34px] items-center justify-center gap-1 rounded text-[12px] font-bold transition-colors ${
+                      taskLocation === 'site'
+                        ? 'border border-[#f59e0b] bg-[#fef3c7] text-[#92400e]'
+                        : 'text-[#42524a] dark:text-[#94a3b8]'
+                    }`}
+                  >
+                    <MapPin className="h-3.5 w-3.5" />
+                    <span>Site</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTaskLocation('office')}
+                    className={`inline-flex min-h-[34px] items-center justify-center gap-1 rounded text-[12px] font-bold transition-colors ${
+                      taskLocation === 'office'
+                        ? 'border border-[#38bdf8] bg-[#e0f2fe] text-[#075985]'
+                        : 'text-[#42524a] dark:text-[#94a3b8]'
+                    }`}
+                  >
+                    <Phone className="h-3.5 w-3.5" />
+                    <span>Office</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTaskLocation(null)}
+                    className={`min-h-[34px] rounded text-[12px] font-bold transition-colors ${
+                      taskLocation === null
+                        ? 'bg-[#111a16] text-white dark:bg-slate-600'
+                        : 'text-[#42524a] dark:text-[#94a3b8]'
+                    }`}
+                  >
+                    None
+                  </button>
+                </div>
+              </div>
             </div>
 
             {/* Bucket Picker: My Turn | Waiting | Radar */}
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-[#94a3b8]">
+              <label className="mb-1 block text-[13px] font-semibold text-[#42524a] dark:text-[#94a3b8]">
                 Status / Queue
               </label>
-              <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-[#334155] dark:bg-[#0f172a]">
+              <div className="grid grid-cols-3 gap-1 rounded-lg border border-[#d1dad5] bg-[#f2f5f3] p-0.5 dark:border-[#334155] dark:bg-[#0f172a]">
                 <button
                   type="button"
                   onClick={() => setTaskBucket('next')}
-                  className={`min-h-[36px] rounded-lg text-xs font-bold transition-colors ${
+                  className={`min-h-[34px] rounded text-[13px] font-bold transition-colors ${
                     taskBucket === 'next'
-                      ? 'bg-[#36784a] text-white'
-                      : 'text-slate-600 dark:text-[#94a3b8]'
+                      ? 'bg-[#80ad95] text-[#0c1d14]'
+                      : 'text-[#42524a] dark:text-[#94a3b8]'
                   }`}
                 >
                   My Turn
@@ -368,10 +479,10 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setTaskBucket('waiting')}
-                  className={`min-h-[36px] rounded-lg text-xs font-bold transition-colors ${
+                  className={`min-h-[34px] rounded text-[13px] font-bold transition-colors ${
                     taskBucket === 'waiting'
-                      ? 'bg-amber-600 text-white'
-                      : 'text-slate-600 dark:text-[#94a3b8]'
+                      ? 'bg-amber-500 text-slate-950'
+                      : 'text-[#42524a] dark:text-[#94a3b8]'
                   }`}
                 >
                   Waiting
@@ -379,10 +490,10 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setTaskBucket('radar')}
-                  className={`min-h-[36px] rounded-lg text-xs font-bold transition-colors ${
+                  className={`min-h-[34px] rounded text-[13px] font-bold transition-colors ${
                     taskBucket === 'radar'
-                      ? 'bg-slate-700 text-white dark:bg-slate-600'
-                      : 'text-slate-600 dark:text-[#94a3b8]'
+                      ? 'bg-[#111a16] text-white dark:bg-slate-600'
+                      : 'text-[#42524a] dark:text-[#94a3b8]'
                   }`}
                 >
                   Radar
@@ -390,9 +501,60 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {/* Due Date + Quick Chips */}
+            <div>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label className="text-[13px] font-semibold text-[#42524a] dark:text-[#94a3b8]">
+                  Due Date (Optional)
+                </label>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setTaskDueDate(today)}
+                    className={`rounded px-2 py-0.5 text-[11px] font-bold transition-colors ${
+                      taskDueDate === today
+                        ? 'bg-[#80ad95] text-[#0c1d14]'
+                        : 'bg-[#f2f5f3] text-[#42524a] hover:bg-[#e8eeea] dark:bg-[#0f172a] dark:text-[#94a3b8]'
+                    }`}
+                  >
+                    Today
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTaskDueDate(tomorrow)}
+                    className={`rounded px-2 py-0.5 text-[11px] font-bold transition-colors ${
+                      taskDueDate === tomorrow
+                        ? 'bg-[#80ad95] text-[#0c1d14]'
+                        : 'bg-[#f2f5f3] text-[#42524a] hover:bg-[#e8eeea] dark:bg-[#0f172a] dark:text-[#94a3b8]'
+                    }`}
+                  >
+                    Tomorrow
+                  </button>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="date"
+                  value={taskDueDate}
+                  onChange={(e) => setTaskDueDate(e.target.value)}
+                  className="font-mono-tabular min-h-[40px] flex-1 rounded-lg border border-[#d1dad5] bg-white px-2.5 text-[14px] font-semibold text-[#111a16] focus:border-[#80ad95] focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
+                />
+                {taskDueDate && (
+                  <button
+                    type="button"
+                    onClick={() => setTaskDueDate('')}
+                    aria-label="Clear due date"
+                    className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#d1dad5] text-[#42524a] hover:text-[#111a16] dark:border-[#334155] dark:text-[#94a3b8]"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-[#94a3b8]">
+                <label className="mb-1 block text-[13px] font-semibold text-[#42524a] dark:text-[#94a3b8]">
                   Project
                 </label>
                 <select
@@ -401,7 +563,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                     setTaskProjectId(e.target.value);
                     setTaskScheduleId('');
                   }}
-                  className="min-h-[42px] w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-900 focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
+                  className="min-h-[40px] w-full rounded-lg border border-[#d1dad5] bg-white px-2.5 text-[14px] font-semibold text-[#111a16] focus:border-[#80ad95] focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
                 >
                   {projects.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -412,13 +574,13 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
               </div>
 
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-[#94a3b8]">
-                  Link to Schedule Item (Optional)
+                <label className="mb-1 block text-[13px] font-semibold text-[#42524a] dark:text-[#94a3b8]">
+                  Link to Schedule Scope
                 </label>
                 <select
                   value={taskScheduleId}
                   onChange={(e) => setTaskScheduleId(e.target.value)}
-                  className="min-h-[42px] w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-900 focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
+                  className="min-h-[40px] w-full rounded-lg border border-[#d1dad5] bg-white px-2.5 text-[14px] font-semibold text-[#111a16] focus:border-[#80ad95] focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
                 >
                   <option value="">None (Standalone)</option>
                   {openSchedulesForTaskProject.map((s) => (
@@ -430,16 +592,16 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               {!taskScheduleId && (
                 <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-[#94a3b8]">
-                    Trade (for filtering / Radar)
+                  <label className="mb-1 block text-[13px] font-semibold text-[#42524a] dark:text-[#94a3b8]">
+                    Trade
                   </label>
                   <select
                     value={taskTradeId}
                     onChange={(e) => setTaskTradeId(e.target.value)}
-                    className="min-h-[42px] w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-900 focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
+                    className="min-h-[40px] w-full rounded-lg border border-[#d1dad5] bg-white px-2.5 text-[14px] font-semibold text-[#111a16] focus:border-[#80ad95] focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
                   >
                     {trades.map((t) => (
                       <option key={t.id} value={t.id}>
@@ -451,22 +613,22 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
               )}
 
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-[#94a3b8]">
-                  Follow-up / Snooze Date (Optional)
+                <label className="mb-1 block text-[13px] font-semibold text-[#42524a] dark:text-[#94a3b8]">
+                  Snooze / Follow-Up Date
                 </label>
                 <div className="flex items-center gap-1.5">
                   <input
                     type="date"
                     value={taskFollowUp}
                     onChange={(e) => setTaskFollowUp(e.target.value)}
-                    className="font-mono-tabular min-h-[42px] flex-1 rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-900 focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
+                    className="font-mono-tabular min-h-[40px] flex-1 rounded-lg border border-[#d1dad5] bg-white px-2.5 text-[14px] font-semibold text-[#111a16] focus:border-[#80ad95] focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
                   />
                   {taskFollowUp && (
                     <button
                       type="button"
                       onClick={() => setTaskFollowUp('')}
                       aria-label="Clear follow-up date"
-                      className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-400 hover:text-slate-700 dark:border-[#334155]"
+                      className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#d1dad5] text-[#42524a] hover:text-[#111a16] dark:border-[#334155] dark:text-[#94a3b8]"
                     >
                       <X className="h-4 w-4" />
                     </button>
@@ -476,15 +638,15 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-[#94a3b8]">
+              <label className="mb-1 block text-[13px] font-semibold text-[#42524a] dark:text-[#94a3b8]">
                 Note
               </label>
               <textarea
-                rows={3}
+                rows={2}
                 value={taskNote}
                 onChange={(e) => setTaskNote(e.target.value)}
                 placeholder="Quote amounts, contact details, or jobsite context..."
-                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
+                className="w-full rounded-lg border border-[#d1dad5] bg-white px-3 py-2 text-[14px] text-[#111a16] placeholder:text-[#42524a]/60 focus:border-[#80ad95] focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
               />
             </div>
           </form>
@@ -497,10 +659,10 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
           <form
             id="quick-add-form"
             onSubmit={handleScheduleSubmit}
-            className="flex-1 space-y-4 overflow-y-auto px-5 py-4"
+            className="flex-1 space-y-3.5 overflow-y-auto px-4 py-3.5"
           >
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-[#94a3b8]">
+              <label className="mb-1 block text-[13px] font-semibold text-[#42524a] dark:text-[#94a3b8]">
                 Schedule Scope Title
               </label>
               <input
@@ -510,13 +672,13 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                 value={schedTitle}
                 onChange={(e) => setSchedTitle(e.target.value)}
                 placeholder="e.g., Install kitchen island pendants, Pour garage apron..."
-                className="min-h-[42px] w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
+                className="min-h-[42px] w-full rounded-lg border border-[#d1dad5] bg-white px-3 text-[15px] font-semibold text-[#111a16] placeholder:font-normal placeholder:text-[#42524a]/60 focus:border-[#80ad95] focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-[#94a3b8]">
+                <label className="mb-1 block text-[13px] font-semibold text-[#42524a] dark:text-[#94a3b8]">
                   Project
                 </label>
                 <select
@@ -525,7 +687,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                     setSchedProjectId(e.target.value);
                     setSchedDependsOn([]);
                   }}
-                  className="min-h-[42px] w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-900 focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
+                  className="min-h-[40px] w-full rounded-lg border border-[#d1dad5] bg-white px-2.5 text-[14px] font-semibold text-[#111a16] focus:border-[#80ad95] focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
                 >
                   {projects.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -536,13 +698,13 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
               </div>
 
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-[#94a3b8]">
+                <label className="mb-1 block text-[13px] font-semibold text-[#42524a] dark:text-[#94a3b8]">
                   Trade
                 </label>
                 <select
                   value={schedTradeId}
                   onChange={(e) => setSchedTradeId(e.target.value)}
-                  className="min-h-[42px] w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-900 focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
+                  className="min-h-[40px] w-full rounded-lg border border-[#d1dad5] bg-white px-2.5 text-[14px] font-semibold text-[#111a16] focus:border-[#80ad95] focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
                 >
                   {trades.map((t) => (
                     <option key={t.id} value={t.id}>
@@ -553,19 +715,19 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-[#94a3b8]">
+                <label className="mb-1 block text-[13px] font-semibold text-[#42524a] dark:text-[#94a3b8]">
                   Owner
                 </label>
-                <div className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-[#334155] dark:bg-[#0f172a]">
+                <div className="grid grid-cols-2 gap-1 rounded-lg border border-[#d1dad5] bg-[#f2f5f3] p-0.5 dark:border-[#334155] dark:bg-[#0f172a]">
                   <button
                     type="button"
                     onClick={() => setSchedOwner('sub')}
-                    className={`min-h-[36px] rounded-lg text-xs font-bold ${
+                    className={`min-h-[34px] rounded text-[13px] font-bold ${
                       schedOwner === 'sub'
-                        ? 'bg-slate-700 text-white'
-                        : 'text-slate-600 dark:text-[#94a3b8]'
+                        ? 'bg-[#111a16] text-white dark:bg-slate-600'
+                        : 'text-[#42524a] dark:text-[#94a3b8]'
                     }`}
                   >
                     Subcontractor
@@ -573,10 +735,10 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setSchedOwner('me')}
-                    className={`min-h-[36px] rounded-lg text-xs font-bold ${
+                    className={`min-h-[34px] rounded text-[13px] font-bold ${
                       schedOwner === 'me'
-                        ? 'bg-[#36784a] text-white'
-                        : 'text-slate-600 dark:text-[#94a3b8]'
+                        ? 'bg-[#80ad95] text-[#0c1d14]'
+                        : 'text-[#42524a] dark:text-[#94a3b8]'
                     }`}
                   >
                     Me (Field)
@@ -585,10 +747,10 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
               </div>
 
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-[#94a3b8]">
-                  Duration (0.5d increments)
+                <label className="mb-1 block text-[13px] font-semibold text-[#42524a] dark:text-[#94a3b8]">
+                  Duration (0.5d steps)
                 </label>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   <input
                     type="number"
                     min={0.5}
@@ -596,7 +758,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                     step={0.5}
                     value={schedDuration}
                     onChange={(e) => setSchedDuration(e.target.value)}
-                    className="font-mono-tabular min-h-[42px] w-20 rounded-xl border border-slate-300 bg-white px-2 text-center text-sm font-bold text-slate-900 focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
+                    className="font-mono-tabular min-h-[40px] w-16 rounded-lg border border-[#d1dad5] bg-white px-2 text-center text-[15px] font-bold text-[#111a16] focus:border-[#80ad95] focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
                   />
                   <div className="flex flex-wrap gap-1">
                     {DURATION_PRESETS.slice(0, 4).map((preset) => (
@@ -604,10 +766,10 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                         key={preset}
                         type="button"
                         onClick={() => setSchedDuration(String(preset))}
-                        className={`font-mono-tabular rounded-md px-2 py-1 text-[11px] font-semibold ${
+                        className={`font-mono-tabular rounded px-2 py-1 text-[12px] font-bold ${
                           Number(schedDuration) === preset
-                            ? 'bg-[#36784a] text-white'
-                            : 'bg-slate-100 text-slate-600 dark:bg-[#0f172a] dark:text-[#94a3b8]'
+                            ? 'bg-[#80ad95] text-[#0c1d14]'
+                            : 'bg-[#f2f5f3] text-[#42524a] dark:bg-[#0f172a] dark:text-[#94a3b8]'
                         }`}
                       >
                         {formatDurationLabel(preset)}
@@ -619,18 +781,18 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
             </div>
 
             {/* Stage + Start Date */}
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-[#334155] dark:bg-[#0f172a]">
-              <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-200/70 p-1 dark:bg-[#1e293b]">
+            <div className="rounded-lg border border-[#d1dad5] bg-[#f2f5f3] p-2.5 dark:border-[#334155] dark:bg-[#0f172a]">
+              <div className="grid grid-cols-2 gap-1 rounded-md bg-white p-0.5 dark:bg-[#1e293b]">
                 <button
                   type="button"
                   onClick={() => {
                     setSchedStage('planned');
                     setSchedStartDate('');
                   }}
-                  className={`min-h-[34px] rounded-md text-xs font-semibold ${
+                  className={`min-h-[34px] rounded text-[13px] font-bold ${
                     schedStage === 'planned'
-                      ? 'bg-[#36784a] text-white'
-                      : 'text-slate-600 dark:text-[#94a3b8]'
+                      ? 'bg-[#80ad95] text-[#0c1d14]'
+                      : 'text-[#42524a] dark:text-[#94a3b8]'
                   }`}
                 >
                   Planned (Undated)
@@ -638,10 +800,10 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setSchedStage('scheduled')}
-                  className={`min-h-[34px] rounded-md text-xs font-semibold ${
+                  className={`min-h-[34px] rounded text-[13px] font-bold ${
                     schedStage === 'scheduled'
-                      ? 'bg-[#36784a] text-white'
-                      : 'text-slate-600 dark:text-[#94a3b8]'
+                      ? 'bg-[#80ad95] text-[#0c1d14]'
+                      : 'text-[#42524a] dark:text-[#94a3b8]'
                   }`}
                 >
                   Scheduled (Dated)
@@ -649,18 +811,18 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
               </div>
 
               {schedStage === 'scheduled' && (
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Calendar className="h-4 w-4 text-slate-400" />
+                    <Calendar className="h-4 w-4 text-[#42524a] dark:text-[#94a3b8]" />
                     <input
                       type="date"
                       value={schedStartDate}
                       onChange={(e) => setSchedStartDate(e.target.value)}
-                      className="font-mono-tabular min-h-[38px] rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-900 focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#f8fafc]"
+                      className="font-mono-tabular min-h-[38px] rounded-md border border-[#d1dad5] bg-white px-2.5 text-[14px] font-semibold text-[#111a16] focus:border-[#80ad95] focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#f8fafc]"
                     />
                   </div>
                   {estimatedEnd && (
-                    <span className="font-mono-tabular text-xs font-semibold text-[#36784a] dark:text-emerald-400">
+                    <span className="font-mono-tabular text-[13px] font-bold text-[#2e6c4a] dark:text-[#80ad95]">
                       Ends {formatShortDate(estimatedEnd)}
                     </span>
                   )}
@@ -670,22 +832,22 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
 
             {sameProjectBlockers.length > 0 && (
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-[#94a3b8]">
+                <label className="mb-1 block text-[13px] font-semibold text-[#42524a] dark:text-[#94a3b8]">
                   Blocked By (Optional)
                 </label>
-                <div className="max-h-32 space-y-1 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-2 dark:border-[#334155] dark:bg-[#0f172a]">
+                <div className="max-h-32 space-y-0.5 overflow-y-auto rounded-lg border border-[#d1dad5] bg-[#f2f5f3] p-1.5 dark:border-[#334155] dark:bg-[#0f172a]">
                   {sameProjectBlockers.map((cand) => (
                     <label
                       key={cand.id}
-                      className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-xs hover:bg-white dark:hover:bg-[#1e293b]"
+                      className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-[13px] hover:bg-white dark:hover:bg-[#1e293b]"
                     >
                       <input
                         type="checkbox"
                         checked={schedDependsOn.includes(cand.id)}
                         onChange={() => toggleSchedBlocker(cand.id)}
-                        className="h-4 w-4 rounded accent-[#36784a]"
+                        className="h-4 w-4 rounded accent-[#80ad95]"
                       />
-                      <span className="truncate font-medium text-slate-800 dark:text-slate-200">
+                      <span className="truncate font-medium text-[#111a16] dark:text-slate-200">
                         {cand.title}
                       </span>
                     </label>
@@ -695,7 +857,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
             )}
 
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-[#94a3b8]">
+              <label className="mb-1 block text-[13px] font-semibold text-[#42524a] dark:text-[#94a3b8]">
                 Note
               </label>
               <textarea
@@ -703,14 +865,14 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                 value={schedNote}
                 onChange={(e) => setSchedNote(e.target.value)}
                 placeholder="Crew access, materials, or inspection prerequisites..."
-                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
+                className="w-full rounded-lg border border-[#d1dad5] bg-white px-3 py-2 text-[14px] text-[#111a16] placeholder:text-[#42524a]/60 focus:border-[#80ad95] focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
               />
             </div>
           </form>
         )}
 
         {/* Footer */}
-        <div className="flex items-center justify-between gap-3 border-t border-slate-200 px-5 py-3.5 pb-safe dark:border-[#334155]">
+        <div className="flex items-center justify-between gap-2 border-t border-[#d1dad5] px-4 py-3 pb-safe dark:border-[#334155]">
           {editingTask ? (
             <button
               type="button"
@@ -722,10 +884,10 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                 deleteTask(editingTask.id);
                 onClose();
               }}
-              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
+              className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-bold transition-colors ${
                 confirmDeleteTask
-                  ? 'bg-rose-600 text-white hover:bg-rose-700'
-                  : 'text-rose-600 hover:bg-rose-500/10 dark:text-rose-400'
+                  ? 'bg-[#dc2626] text-white hover:bg-red-700'
+                  : 'text-[#dc2626] hover:bg-red-500/10 dark:text-red-400'
               }`}
             >
               <Trash2 className="h-4 w-4" />
@@ -739,14 +901,14 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[44px] rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 dark:border-[#334155] dark:text-[#94a3b8] dark:hover:bg-[#0f172a] dark:hover:text-white"
+              className="min-h-[42px] rounded-lg border border-[#d1dad5] px-4 py-2 text-[14px] font-semibold text-[#42524a] hover:bg-[#f2f5f3] dark:border-[#334155] dark:text-[#94a3b8] dark:hover:bg-[#0f172a] dark:hover:text-white"
             >
               Cancel
             </button>
             <button
               type="submit"
               form="quick-add-form"
-              className="min-h-[44px] rounded-lg bg-[#36784a] px-5 py-2 text-sm font-semibold text-white hover:bg-[#2c633d]"
+              className="min-h-[42px] rounded-lg bg-[#80ad95] px-5 py-2 text-[14px] font-bold text-[#0c1d14] hover:bg-[#6d9b83]"
             >
               {editingTask
                 ? 'Save Task'

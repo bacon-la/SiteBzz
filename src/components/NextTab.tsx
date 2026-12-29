@@ -1,19 +1,30 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlarmClock,
+  ArrowDown,
   ArrowRight,
+  ArrowUp,
   Calendar,
   Check,
   ChevronDown,
   ChevronRight,
   Clock,
   HardHat,
+  MapPin,
   Plus,
   RotateCcw,
   X,
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
-import { Project, ScheduleItem, ScheduleQueueSummary, TaskItem, Trade } from '../types';
+import {
+  LocationFilter,
+  Project,
+  ScheduleItem,
+  ScheduleQueueSummary,
+  SortMode,
+  TaskItem,
+  Trade,
+} from '../types';
 import {
   addDaysToDateString,
   formatDurationLabel,
@@ -24,17 +35,18 @@ import {
   evaluateScheduleDependencies,
   getScheduleTaskQueue,
 } from '../utils/dependencies';
+import { sortByTaskMode } from '../utils/sorting';
+import {
+  DueDateLabel,
+  LocationChip,
+  PriorityBadge,
+  nextLocationTag,
+} from './TaskRowBadges';
 
-export interface NextQueueCardItem {
-  kind: 'task';
+export interface NextQueueRowItem {
   task: TaskItem;
   parentSchedule: ScheduleItem | null;
   queueSummary: ScheduleQueueSummary | null;
-}
-
-export interface NextReadyMeCardItem {
-  kind: 'me_schedule';
-  scheduleItem: ScheduleItem;
 }
 
 interface NextTabProps {
@@ -43,6 +55,8 @@ interface NextTabProps {
   allTasks: TaskItem[];
   projectFilter: string;
   tradeFilter: string;
+  locationFilter: LocationFilter;
+  sortMode: SortMode;
   projectMap: Map<string, Project>;
   tradeMap: Map<string, Trade>;
   onOpenScheduleDrawer: (item: ScheduleItem) => void;
@@ -56,13 +70,23 @@ export const NextTab: React.FC<NextTabProps> = ({
   allTasks,
   projectFilter,
   tradeFilter,
+  locationFilter,
+  sortMode,
   projectMap,
   tradeMap,
   onOpenScheduleDrawer,
   onEditTask,
   onAddNew,
 }) => {
-  const { completeTask, toggleTaskWaiting, snoozeTask, markScheduleItemDone } = useStore();
+  const {
+    completeTask,
+    toggleTaskWaiting,
+    setTaskLocationTag,
+    snoozeTask,
+    markScheduleItemDone,
+    reorderTaskInTab,
+  } = useStore();
+
   const [snoozedExpanded, setSnoozedExpanded] = useState(false);
   const [snoozeTargetId, setSnoozeTargetId] = useState<string | null>(null);
   const [customSnoozeDate, setCustomSnoozeDate] = useState('');
@@ -70,10 +94,10 @@ export const NextTab: React.FC<NextTabProps> = ({
 
   const today = getTodayString();
 
-  const { activeTaskCards, readyMeCards, snoozedCards } = useMemo(() => {
-    const active: NextQueueCardItem[] = [];
-    const readyMe: NextReadyMeCardItem[] = [];
-    const snoozed: NextQueueCardItem[] = [];
+  const { activeRows, readyMeSchedules, snoozedRows } = useMemo(() => {
+    const active: NextQueueRowItem[] = [];
+    const readyMe: ScheduleItem[] = [];
+    const snoozed: NextQueueRowItem[] = [];
 
     const openFilteredSchedules = filteredScheduleItems
       .filter((s) => s.status === 'open')
@@ -85,9 +109,12 @@ export const NextTab: React.FC<NextTabProps> = ({
       if (queue.activeTask) {
         const head = queue.activeTask;
         if (!head.waiting_on) {
+          const matchesLoc =
+            locationFilter === 'all' || head.location_tag === locationFilter;
+          if (!matchesLoc) continue;
+
           const isSnoozed = Boolean(head.follow_up_date && head.follow_up_date > today);
-          const entry: NextQueueCardItem = {
-            kind: 'task',
+          const entry: NextQueueRowItem = {
             task: head,
             parentSchedule: sched,
             queueSummary: queue,
@@ -100,27 +127,26 @@ export const NextTab: React.FC<NextTabProps> = ({
         }
       } else if (sched.owner_type === 'me') {
         const depEval = evaluateScheduleDependencies(sched, allScheduleItems);
-        if (depEval.isReady) {
-          readyMe.push({ kind: 'me_schedule', scheduleItem: sched });
+        // ME-owned Ready-to-Do schedule items are treated as SITE when filtering by Site
+        const matchesLoc = locationFilter === 'all' || locationFilter === 'site';
+        if (depEval.isReady && matchesLoc) {
+          readyMe.push(sched);
         }
       }
     }
 
-    // Standalone open tasks (schedule_item_id === null, waiting_on === false)
-    const standaloneOpen = allTasks
-      .filter((t) => {
-        if (t.schedule_item_id !== null) return false;
-        if (t.status !== 'open' || t.waiting_on) return false;
-        if (projectFilter !== 'ALL' && t.project_id !== projectFilter) return false;
-        if (tradeFilter !== 'ALL' && t.trade_id !== tradeFilter) return false;
-        return true;
-      })
-      .sort((a, b) => a.sort_order - b.sort_order);
+    const standaloneOpen = allTasks.filter((t) => {
+      if (t.schedule_item_id !== null) return false;
+      if (t.status !== 'open' || t.waiting_on) return false;
+      if (projectFilter !== 'ALL' && t.project_id !== projectFilter) return false;
+      if (tradeFilter !== 'ALL' && t.trade_id !== tradeFilter) return false;
+      if (locationFilter !== 'all' && t.location_tag !== locationFilter) return false;
+      return true;
+    });
 
     for (const task of standaloneOpen) {
       const isSnoozed = Boolean(task.follow_up_date && task.follow_up_date > today);
-      const entry: NextQueueCardItem = {
-        kind: 'task',
+      const entry: NextQueueRowItem = {
         task,
         parentSchedule: null,
         queueSummary: null,
@@ -133,11 +159,22 @@ export const NextTab: React.FC<NextTabProps> = ({
     }
 
     return {
-      activeTaskCards: active,
-      readyMeCards: readyMe,
-      snoozedCards: snoozed,
+      activeRows: sortByTaskMode(active, sortMode),
+      readyMeSchedules: readyMe,
+      snoozedRows: sortByTaskMode(snoozed, sortMode),
     };
-  }, [filteredScheduleItems, allScheduleItems, allTasks, projectFilter, tradeFilter, today]);
+  }, [
+    filteredScheduleItems,
+    allScheduleItems,
+    allTasks,
+    projectFilter,
+    tradeFilter,
+    locationFilter,
+    sortMode,
+    today,
+  ]);
+
+  const visibleTaskIds = useMemo(() => activeRows.map((r) => r.task.id), [activeRows]);
 
   const openSnoozePopover = (task: TaskItem) => {
     if (snoozeTargetId === task.id) {
@@ -155,36 +192,35 @@ export const NextTab: React.FC<NextTabProps> = ({
     setSnoozeNote('');
   };
 
-  const totalActionable = activeTaskCards.length + readyMeCards.length;
+  const totalActionable = activeRows.length + readyMeSchedules.length;
 
   return (
-    <div className="space-y-4">
-      {totalActionable === 0 && snoozedCards.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white/60 px-6 py-12 text-center dark:border-[#334155] dark:bg-[#1e293b]/50">
-          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-[#36784a]/15 text-[#36784a] dark:text-emerald-400">
-            <Check className="h-6 w-6" />
-          </div>
-          <h3 className="text-base font-semibold text-slate-900 dark:text-[#f8fafc]">
+    <div className="space-y-3">
+      {totalActionable === 0 && snoozedRows.length === 0 ? (
+        <div className="border-y border-[#d1dad5] bg-white px-4 py-10 text-center sm:rounded-lg sm:border dark:border-[#334155] dark:bg-[#1e293b]">
+          <p className="text-[16px] font-semibold text-[#111a16] dark:text-[#f8fafc]">
             Next queue is clear
-          </h3>
-          <p className="mt-1 max-w-xs text-sm text-slate-500 dark:text-[#94a3b8]">
-            No active prep steps or ME field items need your hands right now.
+          </p>
+          <p className="mt-1 text-[13px] text-[#42524a] dark:text-[#94a3b8]">
+            {locationFilter !== 'all'
+              ? `No active ${locationFilter.toUpperCase()} tasks match your current filters.`
+              : 'No active prep steps or ME field scopes need your hands right now.'}
           </p>
           <button
             type="button"
             onClick={onAddNew}
-            className="mt-4 inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#36784a] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#2c633d]"
+            className="mt-3 inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#80ad95] px-4 py-2 text-[13px] font-bold text-[#0c1d14] transition-colors hover:bg-[#6d9b83]"
           >
-            <Plus className="h-4 w-4" />
-            <span>Add Task or Scope</span>
+            <Plus className="h-4 w-4 stroke-[2.5]" />
+            <span>Add Task</span>
           </button>
         </div>
       ) : (
         <>
-          {/* Active Task Queue Big Cards */}
-          {activeTaskCards.length > 0 && (
-            <div className="space-y-3">
-              {activeTaskCards.map(({ task, parentSchedule, queueSummary }) => {
+          {/* High-Density Stacked Task Rows */}
+          {activeRows.length > 0 && (
+            <div className="divide-y divide-[#d1dad5] border-y border-[#d1dad5] bg-white sm:rounded-lg sm:border dark:divide-[#334155] dark:border-[#334155] dark:bg-[#1e293b]">
+              {activeRows.map(({ task, parentSchedule, queueSummary }, idx) => {
                 const proj = projectMap.get(task.project_id);
                 const tradeId = parentSchedule?.trade_id ?? task.trade_id ?? null;
                 const trade = tradeId ? tradeMap.get(tradeId) : undefined;
@@ -201,276 +237,289 @@ export const NextTab: React.FC<NextTabProps> = ({
                 return (
                   <div
                     key={task.id}
-                    className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs transition-colors hover:border-slate-300 dark:border-[#334155] dark:bg-[#1e293b] dark:hover:border-slate-500"
+                    className="px-2.5 py-2 transition-colors hover:bg-[#f2f5f3]/60 dark:hover:bg-[#0f172a]/40"
                   >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0 flex-1">
-                        {/* Compact Parent Breadcrumb */}
-                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-[#94a3b8]">
-                          <span className="font-mono-tabular rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-bold text-slate-700 dark:bg-[#0f172a] dark:text-slate-200">
-                            {proj?.short_code ?? '—'}
-                          </span>
-                          {trade && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className="inline-flex items-center gap-1 font-medium text-slate-600 dark:text-slate-300">
-                                <span
-                                  className="h-2.5 w-2.5 shrink-0 rounded-full"
-                                  style={{ backgroundColor: trade.color }}
-                                />
-                                <span>{trade.name}</span>
-                              </span>
-                            </>
-                          )}
-                          <span aria-hidden="true">·</span>
-                          {parentSchedule ? (
-                            <button
-                              type="button"
-                              onClick={() => onOpenScheduleDrawer(parentSchedule)}
-                              className="inline-flex min-w-0 items-center gap-1 font-semibold text-slate-700 underline-offset-2 hover:text-[#36784a] hover:underline dark:text-slate-200 dark:hover:text-emerald-400"
-                            >
-                              <span className="truncate">{parentSchedule.title}</span>
-                              <span className="font-mono-tabular shrink-0 text-[11px] font-medium text-slate-500 dark:text-[#94a3b8]">
-                                ({formatDurationLabel(parentSchedule.duration_days)})
-                              </span>
-                            </button>
-                          ) : (
-                            <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500">
-                              Standalone task
-                            </span>
-                          )}
-                          {isDueFollowUp && (
-                            <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
-                              <AlarmClock className="h-3 w-3" />
-                              Follow-up due
-                            </span>
-                          )}
-                        </div>
+                    <div className="flex items-start gap-1.5">
+                      {/* Left Edge: Compact Stacked Up/Down Reorder Controls */}
+                      <div className="flex shrink-0 flex-col gap-0.5 pt-0.5">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() =>
+                            reorderTaskInTab('next', task.id, 'up', visibleTaskIds)
+                          }
+                          aria-label={`Move "${task.title}" up`}
+                          className="flex h-5 w-6 items-center justify-center rounded border border-[#d1dad5] bg-[#f2f5f3] text-[#42524a] hover:border-[#80ad95] hover:text-[#111a16] disabled:opacity-25 dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#94a3b8] dark:hover:text-white"
+                        >
+                          <ArrowUp className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === activeRows.length - 1}
+                          onClick={() =>
+                            reorderTaskInTab('next', task.id, 'down', visibleTaskIds)
+                          }
+                          aria-label={`Move "${task.title}" down`}
+                          className="flex h-5 w-6 items-center justify-center rounded border border-[#d1dad5] bg-[#f2f5f3] text-[#42524a] hover:border-[#80ad95] hover:text-[#111a16] disabled:opacity-25 dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#94a3b8] dark:hover:text-white"
+                        >
+                          <ArrowDown className="h-3 w-3" />
+                        </button>
+                      </div>
 
-                        {/* Large Bold Task Title */}
+                      {/* Center Content: Title + Compact 1-Line Metadata + Note/Preview */}
+                      <div className="min-w-0 flex-1">
                         <button
                           type="button"
                           onClick={() => onEditTask(task)}
-                          className="mt-1.5 block w-full text-left text-base font-bold leading-snug text-slate-900 transition-colors hover:text-[#36784a] sm:text-[17px] dark:text-[#f8fafc] dark:hover:text-emerald-400"
+                          className="block w-full text-left text-[16px] font-semibold leading-tight text-[#111a16] hover:text-[#2e6c4a] sm:text-[17px] dark:text-[#f8fafc] dark:hover:text-[#80ad95]"
                         >
                           {task.title}
                         </button>
 
-                        {/* Subtle Inline Note */}
+                        {/* Compact Single Metadata Line */}
+                        <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] font-medium text-[#42524a] dark:text-[#94a3b8]">
+                          <PriorityBadge priority={task.priority} />
+                          <LocationChip
+                            locationTag={task.location_tag}
+                            onCycle={() =>
+                              setTaskLocationTag(task.id, nextLocationTag(task.location_tag))
+                            }
+                            showEmptyTrigger
+                          />
+                          <span className="font-mono-tabular font-bold text-[#111a16] dark:text-slate-200">
+                            {proj?.short_code ?? '—'}
+                          </span>
+                          {trade && (
+                            <span className="inline-flex items-center gap-1">
+                              <span
+                                className="h-2.5 w-2.5 shrink-0 rounded-full"
+                                style={{ backgroundColor: trade.color }}
+                              />
+                              <span>{trade.name}</span>
+                            </span>
+                          )}
+                          {parentSchedule && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <button
+                                type="button"
+                                onClick={() => onOpenScheduleDrawer(parentSchedule)}
+                                className="max-w-[200px] truncate font-semibold text-[#2e6c4a] hover:underline dark:text-[#80ad95]"
+                              >
+                                {parentSchedule.title} (
+                                {formatDurationLabel(parentSchedule.duration_days)})
+                              </button>
+                            </>
+                          )}
+                          {task.due_date && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <DueDateLabel dueDate={task.due_date} />
+                            </>
+                          )}
+                          {isDueFollowUp && (
+                            <span className="inline-flex items-center gap-0.5 text-[12px] font-bold text-[#b45309] dark:text-amber-300">
+                              <AlarmClock className="h-3 w-3" />
+                              Due
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Concise Note Line */}
                         {task.note && (
-                          <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-[#94a3b8]">
+                          <p className="mt-0.5 line-clamp-1 text-[13px] text-[#42524a] dark:text-[#94a3b8]">
                             {task.note}
                           </p>
                         )}
 
-                        {/* Preview of Next Queued Step */}
-                        {nextQueued && (
-                          <div className="mt-2.5 flex items-center gap-1.5 rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs text-slate-600 dark:bg-[#0f172a]/70 dark:text-[#94a3b8]">
-                            <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[#36784a] dark:text-emerald-400" />
-                            <span className="truncate">
-                              <span className="font-medium text-slate-500 dark:text-slate-400">
-                                Next after this:{' '}
+                        {/* Compact Next-Step Preview + Quick Row Controls */}
+                        <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                          {nextQueued ? (
+                            <span className="inline-flex min-w-0 items-center gap-1 text-[12px] text-[#42524a] dark:text-[#94a3b8]">
+                              <ArrowRight className="h-3 w-3 shrink-0 text-[#2e6c4a] dark:text-[#80ad95]" />
+                              <span className="truncate">
+                                Next: <strong className="text-[#111a16] dark:text-slate-200">{nextQueued.title}</strong>
+                                {nextQueued.waiting_on && ' (Wait)'}
+                                {extraAfterNext > 0 && ` (+${extraAfterNext})`}
                               </span>
-                              <span className="font-semibold text-slate-800 dark:text-slate-200">
-                                {nextQueued.title}
-                              </span>
-                              {nextQueued.waiting_on && (
-                                <span className="ml-1 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                                  (Waiting)
-                                </span>
-                              )}
-                              {extraAfterNext > 0 && (
-                                <span className="ml-1 font-mono-tabular text-[11px] text-slate-400">
-                                  (+{extraAfterNext} more)
-                                </span>
-                              )}
                             </span>
+                          ) : (
+                            <span />
+                          )}
+
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openSnoozePopover(task)}
+                              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[12px] font-semibold transition-colors ${
+                                isSnoozeOpen
+                                  ? 'bg-[#80ad95] text-[#0c1d14]'
+                                  : 'text-[#42524a] hover:bg-[#f2f5f3] hover:text-[#111a16] dark:text-[#94a3b8] dark:hover:bg-[#0f172a] dark:hover:text-white'
+                              }`}
+                            >
+                              <AlarmClock className="h-3 w-3" />
+                              <span>Snooze</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => toggleTaskWaiting(task.id, true)}
+                              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[12px] font-semibold text-[#42524a] hover:bg-amber-100 hover:text-amber-900 dark:text-[#94a3b8] dark:hover:bg-amber-500/20 dark:hover:text-amber-300"
+                            >
+                              <Clock className="h-3 w-3" />
+                              <span>Wait</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Inline Compact Snooze Strip */}
+                        {isSnoozeOpen && (
+                          <div className="mt-1.5 rounded-lg border border-[#d1dad5] bg-[#f2f5f3] p-2 dark:border-[#334155] dark:bg-[#0f172a]">
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="text"
+                                value={snoozeNote}
+                                onChange={(e) => setSnoozeNote(e.target.value)}
+                                placeholder="Optional dated note..."
+                                className="min-h-[34px] min-w-0 flex-1 rounded border border-[#d1dad5] bg-white px-2 text-[13px] text-[#111a16] placeholder:text-[#42524a]/60 focus:border-[#80ad95] focus:outline-none focus:ring-1 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#f8fafc]"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setSnoozeTargetId(null)}
+                                aria-label="Close snooze options"
+                                className="flex h-8 w-8 items-center justify-center rounded text-[#42524a] hover:text-[#111a16] dark:text-[#94a3b8]"
+                              >
+                                <X className="h-4 w-4" />
+                              </button>
+                            </div>
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => applySnooze(task.id, addDaysToDateString(today, 2))}
+                                className="min-h-[32px] rounded bg-[#80ad95] px-2.5 text-[12px] font-bold text-[#0c1d14] hover:bg-[#6d9b83]"
+                              >
+                                +2d
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => applySnooze(task.id, addDaysToDateString(today, 3))}
+                                className="min-h-[32px] rounded bg-[#80ad95] px-2.5 text-[12px] font-bold text-[#0c1d14] hover:bg-[#6d9b83]"
+                              >
+                                +3d
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => applySnooze(task.id, addDaysToDateString(today, 7))}
+                                className="min-h-[32px] rounded bg-[#80ad95] px-2.5 text-[12px] font-bold text-[#0c1d14] hover:bg-[#6d9b83]"
+                              >
+                                +1w
+                              </button>
+                              <input
+                                type="date"
+                                value={customSnoozeDate}
+                                onChange={(e) => setCustomSnoozeDate(e.target.value)}
+                                className="font-mono-tabular min-h-[32px] rounded border border-[#d1dad5] bg-white px-2 text-[12px] text-[#111a16] focus:border-[#80ad95] focus:outline-none dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#f8fafc]"
+                              />
+                              <button
+                                type="button"
+                                disabled={!customSnoozeDate}
+                                onClick={() => applySnooze(task.id, customSnoozeDate)}
+                                className="min-h-[32px] rounded border border-[#80ad95] px-2.5 text-[12px] font-bold text-[#2e6c4a] hover:bg-[#80ad95] hover:text-[#0c1d14] disabled:opacity-40 dark:text-[#80ad95]"
+                              >
+                                Set
+                              </button>
+                            </div>
                           </div>
                         )}
                       </div>
 
-                      {/* Large Touch-Friendly Done Button on Right */}
+                      {/* Right Edge: Flush 40x40 Reliable Completion Target */}
                       <button
                         type="button"
                         onClick={() => completeTask(task.id)}
                         aria-label={`Complete "${task.title}"`}
-                        className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border-2 border-[#36784a]/50 bg-[#36784a]/10 text-[#36784a] transition-colors hover:border-[#36784a] hover:bg-[#36784a] hover:text-white active:scale-95 dark:border-[#36784a]/70 dark:bg-[#36784a]/20 dark:text-emerald-300 dark:hover:bg-[#36784a] dark:hover:text-white"
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border-2 border-[#80ad95] bg-[#80ad95]/15 text-[#2e6c4a] transition-colors hover:bg-[#80ad95] hover:text-[#0c1d14] active:scale-95 dark:bg-[#80ad95]/20 dark:text-[#80ad95] dark:hover:bg-[#80ad95] dark:hover:text-[#0c1d14]"
                       >
-                        <Check className="h-6 w-6 stroke-[2.75]" />
+                        <Check className="h-5 w-5 stroke-[2.75]" />
                       </button>
                     </div>
-
-                    {/* Compact Utility Actions Row */}
-                    <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2.5 dark:border-[#334155]/70">
-                      <button
-                        type="button"
-                        onClick={() => openSnoozePopover(task)}
-                        className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
-                          isSnoozeOpen
-                            ? 'bg-[#36784a] text-white'
-                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-[#0f172a] dark:text-[#94a3b8] dark:hover:text-white'
-                        }`}
-                      >
-                        <AlarmClock className="h-3.5 w-3.5" />
-                        <span>Nudge / Snooze</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => toggleTaskWaiting(task.id, true)}
-                        className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 transition-colors hover:bg-amber-500/15 hover:text-amber-700 dark:bg-[#0f172a] dark:text-[#94a3b8] dark:hover:bg-amber-500/20 dark:hover:text-amber-300"
-                      >
-                        <Clock className="h-3.5 w-3.5" />
-                        <span>Waiting On</span>
-                      </button>
-                    </div>
-
-                    {/* Inline Nudge / Snooze Panel */}
-                    {isSnoozeOpen && (
-                      <div className="mt-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-[#334155] dark:bg-[#0f172a]">
-                        <div className="mb-2 flex items-center justify-between">
-                          <span className="text-xs font-semibold text-slate-800 dark:text-[#f8fafc]">
-                            Snooze until follow-up date
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setSnoozeTargetId(null)}
-                            aria-label="Close snooze options"
-                            className="rounded p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-
-                        <input
-                          type="text"
-                          value={snoozeNote}
-                          onChange={(e) => setSnoozeNote(e.target.value)}
-                          placeholder="Optional dated note (e.g., Left VM with Spark Electric)..."
-                          className="mb-2.5 min-h-[38px] w-full rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#f8fafc]"
-                        />
-
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => applySnooze(task.id, addDaysToDateString(today, 2))}
-                            className="min-h-[36px] rounded-lg bg-[#36784a] px-3 py-1 text-xs font-semibold text-white hover:bg-[#2c633d]"
-                          >
-                            +2d
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => applySnooze(task.id, addDaysToDateString(today, 3))}
-                            className="min-h-[36px] rounded-lg bg-[#36784a] px-3 py-1 text-xs font-semibold text-white hover:bg-[#2c633d]"
-                          >
-                            +3d
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => applySnooze(task.id, addDaysToDateString(today, 7))}
-                            className="min-h-[36px] rounded-lg bg-[#36784a] px-3 py-1 text-xs font-semibold text-white hover:bg-[#2c633d]"
-                          >
-                            +1w
-                          </button>
-                          <div className="flex items-center gap-1.5">
-                            <input
-                              type="date"
-                              value={customSnoozeDate}
-                              onChange={(e) => setCustomSnoozeDate(e.target.value)}
-                              className="font-mono-tabular min-h-[36px] rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-800 focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#f8fafc]"
-                            />
-                            <button
-                              type="button"
-                              disabled={!customSnoozeDate}
-                              onClick={() => applySnooze(task.id, customSnoozeDate)}
-                              className="min-h-[36px] rounded-lg border border-[#36784a] px-2.5 py-1 text-xs font-semibold text-[#36784a] hover:bg-[#36784a] hover:text-white disabled:opacity-40 dark:text-emerald-400"
-                            >
-                              Set
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    )}
                   </div>
                 );
               })}
             </div>
           )}
 
-          {/* ME-owned Schedule Items Ready to Do */}
-          {readyMeCards.length > 0 && (
-            <section className="space-y-2.5">
-              <div className="flex items-center gap-2 pt-1">
-                <HardHat className="h-4 w-4 text-[#36784a] dark:text-emerald-400" />
-                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-[#94a3b8]">
-                  My Field Work — Ready to Do ({readyMeCards.length})
+          {/* ME-owned Ready-to-Do Field Work Section (treated as SITE) */}
+          {readyMeSchedules.length > 0 && (
+            <section>
+              <div className="mb-1 flex items-center gap-1.5 px-2.5 sm:px-0">
+                <HardHat className="h-3.5 w-3.5 text-[#2e6c4a] dark:text-[#80ad95]" />
+                <h2 className="text-[12px] font-bold tracking-wide text-[#42524a] dark:text-[#94a3b8]">
+                  My Field Work — Ready to Do ({readyMeSchedules.length})
                 </h2>
               </div>
 
-              <div className="space-y-2.5">
-                {readyMeCards.map(({ scheduleItem }) => {
-                  const proj = projectMap.get(scheduleItem.project_id);
-                  const trade = tradeMap.get(scheduleItem.trade_id);
+              <div className="divide-y divide-[#d1dad5] border-y border-[#d1dad5] bg-white sm:rounded-lg sm:border dark:divide-[#334155] dark:border-[#334155] dark:bg-[#1e293b]">
+                {readyMeSchedules.map((sched) => {
+                  const proj = projectMap.get(sched.project_id);
+                  const trade = tradeMap.get(sched.trade_id);
 
                   return (
-                    <div
-                      key={scheduleItem.id}
-                      className="rounded-2xl border border-[#36784a]/40 border-l-4 border-l-[#36784a] bg-white p-4 shadow-xs transition-colors hover:border-[#36784a] dark:bg-[#1e293b]"
-                    >
-                      <div className="flex items-start justify-between gap-3">
+                    <div key={sched.id} className="px-2.5 py-2">
+                      <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                            <span className="rounded bg-[#36784a] px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-white">
+                          <button
+                            type="button"
+                            onClick={() => onOpenScheduleDrawer(sched)}
+                            className="block w-full text-left text-[16px] font-semibold leading-tight text-[#111a16] hover:text-[#2e6c4a] sm:text-[17px] dark:text-[#f8fafc] dark:hover:text-[#80ad95]"
+                          >
+                            {sched.title}
+                          </button>
+
+                          <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] font-medium text-[#42524a] dark:text-[#94a3b8]">
+                            <span className="rounded bg-[#80ad95] px-1.5 py-0.5 text-[11px] font-bold leading-none text-[#0c1d14]">
                               ME
                             </span>
-                            <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-                              Ready to Do
+                            <span className="inline-flex items-center gap-0.5 rounded border border-[#f59e0b] bg-[#fef3c7] px-1.5 py-0.5 text-[11px] font-bold leading-none text-[#92400e] dark:border-amber-500/40 dark:bg-amber-500/20 dark:text-amber-300">
+                              <MapPin className="h-3 w-3 shrink-0" />
+                              SITE
                             </span>
-                            <span className="font-mono-tabular rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-bold text-slate-700 dark:bg-[#0f172a] dark:text-slate-200">
+                            <span className="font-mono-tabular font-bold text-[#111a16] dark:text-slate-200">
                               {proj?.short_code ?? '—'}
                             </span>
                             {trade && (
-                              <span className="inline-flex items-center gap-1 text-slate-600 dark:text-[#94a3b8]">
+                              <span className="inline-flex items-center gap-1">
                                 <span
-                                  className="h-2 w-2 rounded-full"
+                                  className="h-2.5 w-2.5 rounded-full"
                                   style={{ backgroundColor: trade.color }}
                                 />
                                 <span>{trade.name}</span>
                               </span>
                             )}
-                            <span className="font-mono-tabular rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-[#0f172a] dark:text-slate-300">
-                              {formatDurationLabel(scheduleItem.duration_days)}
+                            <span className="font-mono-tabular">
+                              · {formatDurationLabel(sched.duration_days)}
                             </span>
-                            {scheduleItem.start_date && (
-                              <span className="inline-flex items-center gap-1 font-mono-tabular text-[11px] text-slate-500 dark:text-[#94a3b8]">
-                                <Calendar className="h-3 w-3" />
-                                {formatShortDate(scheduleItem.start_date)}
+                            {sched.start_date && (
+                              <span className="font-mono-tabular inline-flex items-center gap-0.5">
+                                · <Calendar className="h-3 w-3" />
+                                {formatShortDate(sched.start_date)}
                               </span>
                             )}
                           </div>
 
-                          <button
-                            type="button"
-                            onClick={() => onOpenScheduleDrawer(scheduleItem)}
-                            className="mt-1.5 block w-full text-left text-base font-bold leading-snug text-slate-900 hover:text-[#36784a] dark:text-[#f8fafc] dark:hover:text-emerald-400"
-                          >
-                            {scheduleItem.title}
-                          </button>
-
-                          {scheduleItem.note && (
-                            <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-[#94a3b8]">
-                              {scheduleItem.note}
+                          {sched.note && (
+                            <p className="mt-0.5 line-clamp-1 text-[13px] text-[#42524a] dark:text-[#94a3b8]">
+                              {sched.note}
                             </p>
                           )}
                         </div>
 
                         <button
                           type="button"
-                          onClick={() => markScheduleItemDone(scheduleItem.id)}
-                          aria-label={`Mark field item "${scheduleItem.title}" complete`}
-                          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#36784a] text-white transition-colors hover:bg-[#2c633d] active:scale-95"
+                          onClick={() => markScheduleItemDone(sched.id)}
+                          aria-label={`Mark field item "${sched.title}" complete`}
+                          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#80ad95] text-[#0c1d14] transition-colors hover:bg-[#6d9b83] active:scale-95"
                         >
-                          <Check className="h-6 w-6 stroke-[2.75]" />
+                          <Check className="h-5 w-5 stroke-[2.75]" />
                         </button>
                       </div>
                     </div>
@@ -481,92 +530,65 @@ export const NextTab: React.FC<NextTabProps> = ({
           )}
 
           {/* Collapsible Snoozed Section */}
-          {snoozedCards.length > 0 && (
-            <section className="pt-2">
+          {snoozedRows.length > 0 && (
+            <section>
               <button
                 type="button"
                 onClick={() => setSnoozedExpanded((prev) => !prev)}
-                className="flex min-h-[42px] w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-100/80 px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-200/70 dark:border-[#334155] dark:bg-[#1e293b]/70 dark:text-[#94a3b8] dark:hover:text-[#f8fafc]"
+                className="flex min-h-[38px] w-full items-center justify-between border-y border-[#d1dad5] bg-white px-2.5 py-1.5 text-[13px] font-semibold text-[#42524a] hover:text-[#111a16] sm:rounded-lg sm:border dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8] dark:hover:text-[#f8fafc]"
               >
-                <span className="inline-flex items-center gap-2">
+                <span className="inline-flex items-center gap-1.5">
                   {snoozedExpanded ? (
                     <ChevronDown className="h-4 w-4" />
                   ) : (
                     <ChevronRight className="h-4 w-4" />
                   )}
-                  <AlarmClock className="h-4 w-4 text-slate-500 dark:text-[#94a3b8]" />
-                  <span>Snoozed ({snoozedCards.length})</span>
+                  <AlarmClock className="h-3.5 w-3.5" />
+                  <span>Snoozed ({snoozedRows.length})</span>
                 </span>
-                <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">
+                <span className="text-[12px] font-medium">
                   {snoozedExpanded ? 'Hide' : 'Show'}
                 </span>
               </button>
 
               {snoozedExpanded && (
-                <div className="mt-2 space-y-2">
-                  {snoozedCards.map(({ task, parentSchedule }) => {
+                <div className="mt-1 divide-y divide-[#d1dad5] border-y border-[#d1dad5] bg-white sm:rounded-lg sm:border dark:divide-[#334155] dark:border-[#334155] dark:bg-[#1e293b]">
+                  {snoozedRows.map(({ task, parentSchedule }) => {
                     const proj = projectMap.get(task.project_id);
                     const tradeId = parentSchedule?.trade_id ?? task.trade_id ?? null;
                     const trade = tradeId ? tradeMap.get(tradeId) : undefined;
 
                     return (
-                      <div
-                        key={task.id}
-                        className="rounded-xl border border-slate-200 bg-white/80 p-3.5 dark:border-[#334155] dark:bg-[#1e293b]/80"
-                      >
-                        <div className="flex items-start justify-between gap-3">
+                      <div key={task.id} className="px-2.5 py-2">
+                        <div className="flex items-center justify-between gap-2">
                           <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-[#94a3b8]">
-                              <span className="font-mono-tabular rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-700 dark:bg-[#0f172a] dark:text-slate-200">
+                            <button
+                              type="button"
+                              onClick={() => onEditTask(task)}
+                              className="block w-full truncate text-left text-[15px] font-semibold text-[#111a16] hover:text-[#2e6c4a] dark:text-[#f8fafc] dark:hover:text-[#80ad95]"
+                            >
+                              {task.title}
+                            </button>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[12px] font-medium text-[#42524a] dark:text-[#94a3b8]">
+                              <LocationChip locationTag={task.location_tag} />
+                              <span className="font-mono-tabular font-bold">
                                 {proj?.short_code ?? '—'}
                               </span>
-                              {trade && (
-                                <span className="inline-flex items-center gap-1">
-                                  <span
-                                    className="h-2 w-2 rounded-full"
-                                    style={{ backgroundColor: trade.color }}
-                                  />
-                                  <span>{trade.name}</span>
-                                </span>
-                              )}
-                              {parentSchedule && (
-                                <button
-                                  type="button"
-                                  onClick={() => onOpenScheduleDrawer(parentSchedule)}
-                                  className="truncate font-medium hover:text-[#36784a] hover:underline dark:hover:text-emerald-400"
-                                >
-                                  · {parentSchedule.title}
-                                </button>
-                              )}
+                              {trade && <span>· {trade.name}</span>}
                               {task.follow_up_date && (
-                                <span className="font-mono-tabular inline-flex items-center gap-1 rounded bg-slate-200/80 px-1.5 py-0.5 font-semibold text-slate-700 dark:bg-[#0f172a] dark:text-slate-300">
-                                  <AlarmClock className="h-3 w-3" />
+                                <span className="font-mono-tabular inline-flex items-center gap-0.5">
+                                  · <AlarmClock className="h-3 w-3" />
                                   {formatShortDate(task.follow_up_date)}
                                 </span>
                               )}
                             </div>
-
-                            <button
-                              type="button"
-                              onClick={() => onEditTask(task)}
-                              className="mt-1 block w-full text-left text-sm font-semibold text-slate-800 hover:text-[#36784a] dark:text-slate-100 dark:hover:text-emerald-400"
-                            >
-                              {task.title}
-                            </button>
-
-                            {task.note && (
-                              <p className="mt-0.5 text-xs text-slate-500 dark:text-[#94a3b8]">
-                                {task.note}
-                              </p>
-                            )}
                           </div>
 
                           <div className="flex shrink-0 items-center gap-1.5">
                             <button
                               type="button"
                               onClick={() => snoozeTask(task.id, null)}
-                              title="Unsnooze now"
-                              className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:border-[#36784a] hover:text-[#36784a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-slate-200"
+                              className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-[#d1dad5] bg-[#f2f5f3] px-2 text-[12px] font-semibold text-[#111a16] hover:border-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-slate-200"
                             >
                               <RotateCcw className="h-3.5 w-3.5" />
                               <span>Wake</span>
@@ -575,7 +597,7 @@ export const NextTab: React.FC<NextTabProps> = ({
                               type="button"
                               onClick={() => completeTask(task.id)}
                               aria-label={`Complete "${task.title}"`}
-                              className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:border-[#36784a] hover:bg-[#36784a] hover:text-white dark:border-[#334155] dark:bg-[#0f172a]"
+                              className="flex h-9 w-9 items-center justify-center rounded-md border border-[#d1dad5] bg-white text-[#42524a] hover:border-[#80ad95] hover:bg-[#80ad95] hover:text-[#0c1d14] dark:border-[#334155] dark:bg-[#0f172a]"
                             >
                               <Check className="h-4 w-4 stroke-[2.5]" />
                             </button>

@@ -7,6 +7,18 @@ export type ScheduleStage = 'planned' | 'scheduled';
 export type ScheduleStatus = 'open' | 'done';
 export type TaskStatus = 'open' | 'radar' | 'done';
 
+export type TaskPriority = 'high' | 'medium' | 'low';
+export type LocationTag = 'site' | 'office' | null;
+export type LocationFilter = 'all' | 'site' | 'office';
+export type SortMode = 'auto' | 'manual';
+export type SortTabKey = 'next' | 'waiting' | 'radar';
+
+export interface SortPrefs {
+  next: SortMode;
+  waiting: SortMode;
+  radar: SortMode;
+}
+
 export type DocType =
   | 'Contract'
   | 'Proposal'
@@ -50,7 +62,11 @@ export interface TaskItem {
   schedule_item_id: string | null;
   trade_id?: string | null; // used when standalone (schedule_item_id === null)
   title: string;
-  sort_order: number;
+  sort_order: number; // sequential workflow order inside a schedule_item drawer
+  list_order: number; // manual display order in Next / Waiting / Radar
+  priority: TaskPriority;
+  due_date: string | null; // YYYY-MM-DD or null
+  location_tag: LocationTag;
   waiting_on: boolean;
   status: TaskStatus;
   follow_up_date: string | null; // YYYY-MM-DD or null
@@ -101,6 +117,7 @@ export interface ExportPayload {
   schedule_items: ScheduleItem[];
   tasks: TaskItem[];
   documents: ProjectDocument[];
+  sort_prefs?: SortPrefs;
 }
 
 export const DOC_TYPES: DocType[] = [
@@ -113,3 +130,9 @@ export const DOC_TYPES: DocType[] = [
 ];
 
 export const DURATION_PRESETS: number[] = [0.5, 1, 1.5, 2, 3, 5];
+
+export const DEFAULT_SORT_PREFS: SortPrefs = {
+  next: 'auto',
+  waiting: 'auto',
+  radar: 'auto',
+};

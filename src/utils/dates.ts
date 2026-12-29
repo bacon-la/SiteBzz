@@ -86,6 +86,13 @@ export function formatShortDate(dateStr: string | null | undefined): string {
   });
 }
 
+export function formatCompactMonthDay(dateStr: string | null | undefined): string {
+  if (!dateStr) return '';
+  const dt = parseLocalDate(dateStr);
+  if (Number.isNaN(dt.getTime())) return '';
+  return `${dt.getMonth() + 1}/${dt.getDate()}`;
+}
+
 export function formatDurationLabel(durationDays: number): string {
   const val = Number.isFinite(durationDays) && durationDays > 0 ? durationDays : 1;
   const rounded = Math.round(val * 10) / 10;

@@ -7,16 +7,22 @@ import {
   createSampleTasks,
 } from '../data/defaults';
 import {
+  DEFAULT_SORT_PREFS,
   DOC_TYPES,
   DocType,
   ExportPayload,
+  LocationTag,
   OwnerType,
   Project,
   ProjectDocument,
   ScheduleItem,
   ScheduleStage,
   ScheduleStatus,
+  SortMode,
+  SortPrefs,
+  SortTabKey,
   TaskItem,
+  TaskPriority,
   TaskStatus,
   ThemeMode,
   Trade,
@@ -31,6 +37,7 @@ const STORAGE_KEYS = {
   TASKS: 'sitebzz_tasks',
   DOCUMENTS: 'siterun_documents',
   THEME: 'siterun_theme',
+  SORT_PREFS: 'sitebzz_sort_prefs',
   LEGACY_ITEMS: 'siterun_items',
   LEGACY_BACKUP: 'sitebzz_legacy_items_backup',
   INITIALIZED_V2: 'sitebzz_initialized_v2',
@@ -43,6 +50,22 @@ export interface ToastNotice {
   onUndo?: () => void;
 }
 
+export type AddTaskInput = Omit<
+  TaskItem,
+  | 'id'
+  | 'created_at'
+  | 'status_updated_at'
+  | 'sort_order'
+  | 'list_order'
+  | 'priority'
+  | 'due_date'
+  | 'location_tag'
+> & {
+  priority?: TaskPriority;
+  due_date?: string | null;
+  location_tag?: LocationTag;
+};
+
 interface StoreContextValue {
   projects: Project[];
   trades: Trade[];
@@ -50,11 +73,13 @@ interface StoreContextValue {
   tasks: TaskItem[];
   documents: ProjectDocument[];
   theme: ThemeMode;
+  sortPrefs: SortPrefs;
   toast: ToastNotice | null;
   hasLegacyBackup: boolean;
   getLegacyBackupRaw: () => string | null;
   dismissToast: () => void;
   setTheme: (mode: ThemeMode) => void;
+  setSortPref: (tab: SortTabKey, mode: SortMode) => void;
 
   // Schedule Item CRUD & workflow
   addScheduleItem: (
@@ -71,19 +96,24 @@ interface StoreContextValue {
   reorderScheduleItem: (id: string, direction: 'up' | 'down', visibleIds: string[]) => void;
 
   // Task CRUD & queue workflow
-  addTask: (
-    data: Omit<TaskItem, 'id' | 'created_at' | 'status_updated_at' | 'sort_order'>
-  ) => TaskItem;
+  addTask: (data: AddTaskInput) => TaskItem;
   updateTask: (id: string, patch: Partial<Omit<TaskItem, 'id' | 'created_at'>>) => void;
   deleteTask: (id: string) => void;
   completeTask: (id: string) => void;
   reopenTask: (id: string) => void;
   toggleTaskWaiting: (id: string, waitingOn: boolean, updatedNote?: string) => void;
+  setTaskLocationTag: (id: string, locationTag: LocationTag) => void;
   snoozeTask: (id: string, followUpDate: string | null, noteAppend?: string) => void;
   promoteRadarTaskToNext: (id: string) => void;
   convertRadarTaskToScheduleItem: (id: string) => ScheduleItem | null;
   reorderChildTask: (taskId: string, direction: 'up' | 'down', siblingIds: string[]) => void;
   promoteTaskToFront: (taskId: string) => void;
+  reorderTaskInTab: (
+    tab: SortTabKey,
+    taskId: string,
+    direction: 'up' | 'down',
+    visibleOrderedIds: string[]
+  ) => void;
 
   // Document CRUD
   addDocument: (
@@ -135,10 +165,40 @@ function readStoredArray<T>(key: string): T[] | null {
   }
 }
 
+function normalizeSortPrefs(raw: unknown): SortPrefs {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_SORT_PREFS };
+  const obj = raw as Record<string, unknown>;
+  return {
+    next: obj.next === 'manual' ? 'manual' : 'auto',
+    waiting: obj.waiting === 'manual' ? 'manual' : 'auto',
+    radar: obj.radar === 'manual' ? 'manual' : 'auto',
+  };
+}
+
+function readStoredSortPrefs(): SortPrefs {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.SORT_PREFS);
+    if (!raw) return { ...DEFAULT_SORT_PREFS };
+    return normalizeSortPrefs(JSON.parse(raw));
+  } catch {
+    return { ...DEFAULT_SORT_PREFS };
+  }
+}
+
 function normalizeDuration(val: unknown): number {
   const num = typeof val === 'number' ? val : Number(val);
   if (!Number.isFinite(num) || num <= 0) return 1;
   return Math.max(0.5, Math.round(num * 2) / 2);
+}
+
+function normalizePriority(val: unknown): TaskPriority {
+  if (val === 'high' || val === 'low' || val === 'medium') return val;
+  return 'medium';
+}
+
+function normalizeLocationTag(val: unknown): LocationTag {
+  if (val === 'site' || val === 'office') return val;
+  return null;
 }
 
 function normalizeProjects(raw: unknown[] | null): Project[] {
@@ -272,6 +332,18 @@ function normalizeTasks(
       typeof obj.follow_up_date === 'string' && DATE_PATTERN.test(obj.follow_up_date)
         ? obj.follow_up_date
         : null;
+    const dueDate =
+      typeof obj.due_date === 'string' && DATE_PATTERN.test(obj.due_date)
+        ? obj.due_date
+        : null;
+    const sortOrder =
+      typeof obj.sort_order === 'number' && Number.isFinite(obj.sort_order)
+        ? obj.sort_order
+        : idx + 1;
+    const listOrder =
+      typeof obj.list_order === 'number' && Number.isFinite(obj.list_order)
+        ? obj.list_order
+        : (idx + 1) * 10;
 
     cleaned.push({
       id,
@@ -284,10 +356,11 @@ function normalizeTasks(
         typeof obj.trade_id === 'string' && obj.trade_id.trim() ? obj.trade_id : null,
       title:
         typeof obj.title === 'string' && obj.title.trim() ? obj.title.trim() : 'Untitled Task',
-      sort_order:
-        typeof obj.sort_order === 'number' && Number.isFinite(obj.sort_order)
-          ? obj.sort_order
-          : idx + 1,
+      sort_order: sortOrder,
+      list_order: listOrder,
+      priority: normalizePriority(obj.priority),
+      due_date: dueDate,
+      location_tag: normalizeLocationTag(obj.location_tag),
       waiting_on: Boolean(obj.waiting_on),
       status,
       follow_up_date: followUpDate,
@@ -333,7 +406,6 @@ function normalizeDocuments(
     let taskId: string | null =
       typeof obj.task_id === 'string' && taskMap.has(obj.task_id) ? obj.task_id : null;
 
-    // Safely migrate legacy `item_id` when present
     if (!scheduleItemId && !taskId && typeof obj.item_id === 'string' && obj.item_id.trim()) {
       if (validScheduleIds.has(obj.item_id)) {
         scheduleItemId = obj.item_id;
@@ -372,10 +444,6 @@ function normalizeDocuments(
   return cleaned;
 }
 
-/**
- * Converts a legacy single-table `items` array (plus optional `documents`) into
- * the relational two-table `schedule_items` + `tasks` structure without data loss.
- */
 function migrateLegacyItemsPayload(
   rawLegacyItems: unknown[],
   projects: Project[],
@@ -459,7 +527,6 @@ function migrateLegacyItemsPayload(
 
   const scheduleIdSet = new Set(scheduleSource.map((s) => s.id));
 
-  // If a legacy stage:"none" task was in a schedule_item's depends_on, attach it as a child task
   const taskParentFromDep = new Map<string, string>();
   for (const sched of scheduleSource) {
     for (const depId of sched.depends_on) {
@@ -489,7 +556,7 @@ function migrateLegacyItemsPayload(
     };
   });
 
-  const tasks: TaskItem[] = taskSource.map((old) => {
+  const tasks: TaskItem[] = taskSource.map((old, idx) => {
     const status: TaskStatus =
       old.status === 'Radar' ? 'radar' : old.status === 'Done' ? 'done' : 'open';
     const waitingOn = old.status === 'Waiting';
@@ -500,6 +567,10 @@ function migrateLegacyItemsPayload(
       trade_id: old.trade_id,
       title: old.title,
       sort_order: old.sort_order,
+      list_order: (idx + 1) * 10,
+      priority: 'medium',
+      due_date: null,
+      location_tag: null,
       waiting_on: waitingOn,
       status,
       follow_up_date: null,
@@ -528,17 +599,21 @@ function readInitialState(): {
   tasks: TaskItem[];
   documents: ProjectDocument[];
   theme: ThemeMode;
+  sortPrefs: SortPrefs;
   hasLegacyBackup: boolean;
 } {
-  let theme: ThemeMode = 'dark';
+  // Default to Light mode; respect saved 'dark' or 'light' preference
+  let theme: ThemeMode = 'light';
   try {
     const savedTheme = localStorage.getItem(STORAGE_KEYS.THEME);
-    if (savedTheme === 'light' || savedTheme === 'dark') {
+    if (savedTheme === 'dark' || savedTheme === 'light') {
       theme = savedTheme;
     }
   } catch {
-    theme = 'dark';
+    theme = 'light';
   }
+
+  const sortPrefs = readStoredSortPrefs();
 
   let initializedV2 = false;
   let hasScheduleKey = false;
@@ -564,7 +639,7 @@ function readInitialState(): {
   const projects = normalizeProjects(storedProjects);
   const trades = normalizeTrades(storedTrades);
 
-  // Case 1: Safe one-time migration from legacy `siterun_items` when no `sitebzz_schedule_items` exists yet
+  // Case 1: Safe one-time migration from legacy `siterun_items`
   if (!hasScheduleKey && rawLegacyItemsString) {
     let parsedLegacy: unknown[] | null = null;
     try {
@@ -577,7 +652,6 @@ function readInitialState(): {
     }
 
     if (parsedLegacy !== null) {
-      // Back up raw legacy string untouched before converting
       try {
         if (!hasLegacyBackup) {
           localStorage.setItem(STORAGE_KEYS.LEGACY_BACKUP, rawLegacyItemsString);
@@ -615,12 +689,13 @@ function readInitialState(): {
         tasks: migrated.tasks,
         documents: migrated.documents,
         theme,
+        sortPrefs,
         hasLegacyBackup,
       };
     }
   }
 
-  // Case 2: Fresh install with no v2 data and no legacy data
+  // Case 2: Fresh install with no saved data
   if (!initializedV2 && !hasScheduleKey) {
     const scheduleItems = createSampleScheduleItems();
     const tasks = createSampleTasks();
@@ -649,11 +724,12 @@ function readInitialState(): {
       tasks,
       documents,
       theme,
+      sortPrefs,
       hasLegacyBackup,
     };
   }
 
-  // Case 3: Standard load of two-table v2 workspace
+  // Case 3: Existing two-table workspace (preserve existing saved data + default new task fields gracefully)
   const storedSchedule = readStoredArray<unknown>(STORAGE_KEYS.SCHEDULE_ITEMS);
   const storedTasks = readStoredArray<unknown>(STORAGE_KEYS.TASKS);
 
@@ -676,6 +752,7 @@ function readInitialState(): {
     tasks,
     documents,
     theme,
+    sortPrefs,
     hasLegacyBackup,
   };
 }
@@ -688,6 +765,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [tasks, setTasks] = useState<TaskItem[]>(initial.tasks);
   const [documents, setDocuments] = useState<ProjectDocument[]>(initial.documents);
   const [theme, setThemeState] = useState<ThemeMode>(initial.theme);
+  const [sortPrefs, setSortPrefs] = useState<SortPrefs>(initial.sortPrefs);
   const [hasLegacyBackup] = useState<boolean>(initial.hasLegacyBackup);
   const [toast, setToast] = useState<ToastNotice | null>(null);
 
@@ -716,7 +794,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  // Sync theme with DOM class and localStorage
   useEffect(() => {
     const root = document.documentElement;
     if (theme === 'dark') {
@@ -731,7 +808,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [theme]);
 
-  // Persist flat arrays to localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.SORT_PREFS, JSON.stringify(sortPrefs));
+    } catch {
+      // ignore
+    }
+  }, [sortPrefs]);
+
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEYS.PROJECTS, JSON.stringify(projects));
@@ -774,6 +858,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const setTheme = useCallback((mode: ThemeMode) => {
     setThemeState(mode);
+  }, []);
+
+  const setSortPref = useCallback((tab: SortTabKey, mode: SortMode) => {
+    setSortPrefs((prev) => ({ ...prev, [tab]: mode }));
   }, []);
 
   // =========================================================================
@@ -875,7 +963,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               : s
           )
       );
-      // Preserve child tasks as standalone (retaining parent trade) instead of deleting them
       setTasks((prev) =>
         prev.map((t) =>
           t.schedule_item_id === id
@@ -887,7 +974,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             : t
         )
       );
-      // Unlink documents referencing this schedule item
       setDocuments((prev) =>
         prev.map((d) => (d.schedule_item_id === id ? { ...d, schedule_item_id: null } : d))
       );
@@ -1014,11 +1100,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // =========================================================================
 
   const addTask = useCallback(
-    (
-      data: Omit<TaskItem, 'id' | 'created_at' | 'status_updated_at' | 'sort_order'>
-    ): TaskItem => {
+    (data: AddTaskInput): TaskItem => {
       const now = new Date().toISOString();
       const newId = generateId('task');
+      const targetTab: SortTabKey =
+        data.status === 'radar' ? 'radar' : data.waiting_on ? 'waiting' : 'next';
+      const insertAtTopManual = sortPrefs[targetTab] === 'manual';
+
       const created: TaskItem = {
         ...data,
         id: newId,
@@ -1026,11 +1114,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         note: data.note.trim(),
         schedule_item_id: data.schedule_item_id || null,
         trade_id: data.trade_id ?? null,
+        priority: normalizePriority(data.priority),
+        due_date:
+          data.due_date && DATE_PATTERN.test(data.due_date) ? data.due_date : null,
+        location_tag: normalizeLocationTag(data.location_tag),
         follow_up_date:
           data.follow_up_date && DATE_PATTERN.test(data.follow_up_date)
             ? data.follow_up_date
             : null,
         sort_order: 1,
+        list_order: 1,
         created_at: now,
         status_updated_at: now,
       };
@@ -1039,14 +1132,35 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const siblings = created.schedule_item_id
           ? prev.filter((t) => t.schedule_item_id === created.schedule_item_id)
           : prev;
-        const maxOrder = siblings.reduce((max, t) => Math.max(max, t.sort_order), 0);
-        return [...prev, { ...created, sort_order: maxOrder + 1 }];
+        const maxSortOrder = siblings.reduce((max, t) => Math.max(max, t.sort_order), 0);
+
+        let nextListOrder = 10;
+        if (prev.length > 0) {
+          if (insertAtTopManual) {
+            const minListOrder = prev.reduce(
+              (min, t) => Math.min(min, Number.isFinite(t.list_order) ? t.list_order : 0),
+              Infinity
+            );
+            nextListOrder = Number.isFinite(minListOrder) ? minListOrder - 1 : 0;
+          } else {
+            const maxListOrder = prev.reduce(
+              (max, t) => Math.max(max, Number.isFinite(t.list_order) ? t.list_order : 0),
+              0
+            );
+            nextListOrder = maxListOrder + 10;
+          }
+        }
+
+        return [
+          ...prev,
+          { ...created, sort_order: maxSortOrder + 1, list_order: nextListOrder },
+        ];
       });
 
       showToast(`Added task "${created.title}"`);
       return created;
     },
-    [showToast]
+    [sortPrefs, showToast]
   );
 
   const updateTask = useCallback(
@@ -1064,6 +1178,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             ...patch,
             title: patch.title !== undefined ? patch.title.trim() : task.title,
             note: patch.note !== undefined ? patch.note.trim() : task.note,
+            priority:
+              patch.priority !== undefined
+                ? normalizePriority(patch.priority)
+                : task.priority,
+            due_date:
+              patch.due_date !== undefined
+                ? patch.due_date && DATE_PATTERN.test(patch.due_date)
+                  ? patch.due_date
+                  : null
+                : task.due_date,
+            location_tag:
+              patch.location_tag !== undefined
+                ? normalizeLocationTag(patch.location_tag)
+                : task.location_tag,
             status_updated_at: statusOrWaitingChanged
               ? now
               : patch.status_updated_at ?? task.status_updated_at,
@@ -1097,7 +1225,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const previousUpdated = target.status_updated_at;
       const now = new Date().toISOString();
 
-      // Determine what becomes active next for parent schedule_item (never auto-completing parent)
       let toastMessage = `Completed "${target.title}"`;
       if (target.schedule_item_id) {
         const parent = scheduleItems.find((s) => s.id === target.schedule_item_id);
@@ -1174,6 +1301,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     },
     [showToast]
   );
+
+  const setTaskLocationTag = useCallback((id: string, locationTag: LocationTag) => {
+    setTasks((prev) =>
+      prev.map((t) => (t.id === id ? { ...t, location_tag: locationTag } : t))
+    );
+  }, []);
 
   const snoozeTask = useCallback(
     (id: string, followUpDate: string | null, noteAppend?: string) => {
@@ -1320,6 +1453,43 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       showToast(`"${target.title}" is now #1 active step`);
     },
     [tasks, showToast]
+  );
+
+  /**
+   * Snapshots visible order into `list_order` (never touching `sort_order`),
+   * swaps the target task up/down, and switches that tab's sort_prefs to "manual".
+   */
+  const reorderTaskInTab = useCallback(
+    (
+      tab: SortTabKey,
+      taskId: string,
+      direction: 'up' | 'down',
+      visibleOrderedIds: string[]
+    ) => {
+      const currentIdx = visibleOrderedIds.indexOf(taskId);
+      if (currentIdx === -1) return;
+      const swapIdx = direction === 'up' ? currentIdx - 1 : currentIdx + 1;
+      if (swapIdx < 0 || swapIdx >= visibleOrderedIds.length) return;
+
+      const swapId = visibleOrderedIds[swapIdx];
+
+      setTasks((prev) => {
+        const snapshotMap = new Map<string, number>();
+        visibleOrderedIds.forEach((vid, idx) => snapshotMap.set(vid, (idx + 1) * 10));
+
+        const aOrder = snapshotMap.get(taskId)!;
+        const bOrder = snapshotMap.get(swapId)!;
+        snapshotMap.set(taskId, bOrder);
+        snapshotMap.set(swapId, aOrder);
+
+        return prev.map((t) =>
+          snapshotMap.has(t.id) ? { ...t, list_order: snapshotMap.get(t.id)! } : t
+        );
+      });
+
+      setSortPrefs((prev) => (prev[tab] === 'manual' ? prev : { ...prev, [tab]: 'manual' }));
+    },
+    []
   );
 
   // =========================================================================
@@ -1512,15 +1682,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const exportJson = useCallback((): ExportPayload => {
     return {
-      version: 3,
+      version: 4,
       exported_at: new Date().toISOString(),
       projects,
       trades,
       schedule_items: scheduleItems,
       tasks,
       documents,
+      sort_prefs: sortPrefs,
     };
-  }, [projects, trades, scheduleItems, tasks, documents]);
+  }, [projects, trades, scheduleItems, tasks, documents, sortPrefs]);
 
   const importJson = useCallback(
     (raw: unknown): { ok: boolean; error?: string } => {
@@ -1544,7 +1715,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const cleanProjects = normalizeProjects(data.projects);
       const cleanTrades = normalizeTrades(data.trades);
 
-      // New two-table schema
       if (Array.isArray(data.schedule_items) && Array.isArray(data.tasks)) {
         const cleanSchedule = normalizeScheduleItems(
           data.schedule_items,
@@ -1567,6 +1737,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setScheduleItems(cleanSchedule);
         setTasks(cleanTasks);
         setDocuments(cleanDocs);
+        if (data.sort_prefs) {
+          setSortPrefs(normalizeSortPrefs(data.sort_prefs));
+        }
         try {
           localStorage.setItem(STORAGE_KEYS.INITIALIZED_V2, 'true');
         } catch {
@@ -1578,7 +1751,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return { ok: true };
       }
 
-      // Legacy single-table `items` schema support
       if (Array.isArray(data.items)) {
         const migrated = migrateLegacyItemsPayload(
           data.items,
@@ -1629,6 +1801,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setScheduleItems(createSampleScheduleItems());
     setTasks(createSampleTasks());
     setDocuments(createSampleDocuments());
+    setSortPrefs({ ...DEFAULT_SORT_PREFS });
     try {
       localStorage.setItem(STORAGE_KEYS.INITIALIZED_V2, 'true');
     } catch {
@@ -1644,11 +1817,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     tasks,
     documents,
     theme,
+    sortPrefs,
     toast,
     hasLegacyBackup,
     getLegacyBackupRaw,
     dismissToast,
     setTheme,
+    setSortPref,
     addScheduleItem,
     updateScheduleItem,
     deleteScheduleItem,
@@ -1662,11 +1837,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     completeTask,
     reopenTask,
     toggleTaskWaiting,
+    setTaskLocationTag,
     snoozeTask,
     promoteRadarTaskToNext,
     convertRadarTaskToScheduleItem,
     reorderChildTask,
     promoteTaskToFront,
+    reorderTaskInTab,
     addDocument,
     updateDocument,
     deleteDocument,

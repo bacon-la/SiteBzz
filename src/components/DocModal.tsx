@@ -154,13 +154,13 @@ export const DocModal: React.FC<DocModalProps> = ({
       aria-labelledby="doc-modal-title"
     >
       <div
-        className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:max-w-lg sm:rounded-2xl dark:border-[#334155] dark:bg-[#1e293b]"
+        className="flex max-h-[94dvh] w-full flex-col overflow-hidden rounded-t-xl border border-[#d1dad5] bg-white shadow-2xl sm:max-w-lg sm:rounded-xl dark:border-[#334155] dark:bg-[#1e293b]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 dark:border-[#334155]">
+        <div className="flex items-center justify-between border-b border-[#d1dad5] px-4 py-2.5 dark:border-[#334155]">
           <h2
             id="doc-modal-title"
-            className="text-base font-bold text-slate-900 dark:text-[#f8fafc]"
+            className="text-[17px] font-bold text-[#111a16] dark:text-[#f8fafc]"
           >
             {editingDoc ? 'Edit Document Link' : 'Add Document Link'}
           </h2>
@@ -168,7 +168,7 @@ export const DocModal: React.FC<DocModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-[#94a3b8] dark:hover:bg-[#0f172a] dark:hover:text-white"
+            className="flex h-10 w-10 items-center justify-center rounded-lg text-[#42524a] transition-colors hover:bg-[#f2f5f3] hover:text-[#111a16] dark:text-[#94a3b8] dark:hover:bg-[#0f172a] dark:hover:text-white"
           >
             <X className="h-5 w-5" />
           </button>
@@ -177,12 +177,12 @@ export const DocModal: React.FC<DocModalProps> = ({
         <form
           id="doc-entry-form"
           onSubmit={handleSubmit}
-          className="flex-1 space-y-4 overflow-y-auto px-5 py-4"
+          className="flex-1 space-y-3.5 overflow-y-auto px-4 py-3.5"
         >
           <div>
             <label
               htmlFor="doc-title"
-              className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-[#94a3b8]"
+              className="mb-1 block text-[13px] font-semibold text-[#42524a] dark:text-[#94a3b8]"
             >
               Document Title
             </label>
@@ -194,15 +194,15 @@ export const DocModal: React.FC<DocModalProps> = ({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g., Original Prime Contract, Revised Electrical Proposal..."
-              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc] dark:placeholder:text-slate-500"
+              className="min-h-[42px] w-full rounded-lg border border-[#d1dad5] bg-white px-3 text-[15px] font-semibold text-[#111a16] placeholder:font-normal placeholder:text-[#42524a]/60 focus:border-[#80ad95] focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
             />
           </div>
 
           <div>
-            <div className="mb-1.5 flex items-center justify-between">
+            <div className="mb-1 flex items-center justify-between">
               <label
                 htmlFor="doc-url"
-                className="text-xs font-semibold text-slate-600 dark:text-[#94a3b8]"
+                className="text-[13px] font-semibold text-[#42524a] dark:text-[#94a3b8]"
               >
                 Cloud Link (Drive, Dropbox, OneDrive, etc.)
               </label>
@@ -211,7 +211,7 @@ export const DocModal: React.FC<DocModalProps> = ({
                   href={previewSafeUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#36784a] hover:underline dark:text-emerald-400"
+                  className="inline-flex items-center gap-1 text-[12px] font-bold text-[#2e6c4a] hover:underline dark:text-[#80ad95]"
                 >
                   <span>Test link</span>
                   <ExternalLink className="h-3 w-3" />
@@ -228,20 +228,20 @@ export const DocModal: React.FC<DocModalProps> = ({
                 if (urlError) setUrlError(null);
               }}
               placeholder="https://drive.google.com/file/d/..."
-              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc] dark:placeholder:text-slate-500"
+              className="min-h-[42px] w-full rounded-lg border border-[#d1dad5] bg-white px-3 text-[14px] text-[#111a16] placeholder:text-[#42524a]/60 focus:border-[#80ad95] focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
             />
             {urlError && (
-              <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">
+              <p className="mt-1 text-[12px] font-semibold text-[#dc2626] dark:text-red-400">
                 {urlError}
               </p>
             )}
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <div>
               <label
                 htmlFor="doc-project"
-                className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-[#94a3b8]"
+                className="mb-1 block text-[13px] font-semibold text-[#42524a] dark:text-[#94a3b8]"
               >
                 Project
               </label>
@@ -249,7 +249,7 @@ export const DocModal: React.FC<DocModalProps> = ({
                 id="doc-project"
                 value={projectId}
                 onChange={(e) => handleProjectChange(e.target.value)}
-                className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
+                className="min-h-[40px] w-full rounded-lg border border-[#d1dad5] bg-white px-2.5 text-[14px] font-semibold text-[#111a16] focus:border-[#80ad95] focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
               >
                 {projects.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -262,20 +262,20 @@ export const DocModal: React.FC<DocModalProps> = ({
             <div>
               <label
                 htmlFor="doc-trade"
-                className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-[#94a3b8]"
+                className="mb-1 block text-[13px] font-semibold text-[#42524a] dark:text-[#94a3b8]"
               >
                 Trade / Sub
               </label>
               <div className="relative flex items-center">
                 <span
-                  className="pointer-events-none absolute left-3 h-2.5 w-2.5 rounded-full"
+                  className="pointer-events-none absolute left-2.5 h-2.5 w-2.5 rounded-full"
                   style={{ backgroundColor: selectedTrade?.color ?? '#475569' }}
                 />
                 <select
                   id="doc-trade"
                   value={tradeId}
                   onChange={(e) => setTradeId(e.target.value)}
-                  className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white py-2 pl-8 pr-3 text-sm text-slate-900 focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
+                  className="min-h-[40px] w-full rounded-lg border border-[#d1dad5] bg-white py-1.5 pl-7 pr-2.5 text-[14px] font-semibold text-[#111a16] focus:border-[#80ad95] focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
                 >
                   {trades.map((t) => (
                     <option key={t.id} value={t.id}>
@@ -287,11 +287,11 @@ export const DocModal: React.FC<DocModalProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <div>
               <label
                 htmlFor="doc-type"
-                className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-[#94a3b8]"
+                className="mb-1 block text-[13px] font-semibold text-[#42524a] dark:text-[#94a3b8]"
               >
                 Doc Type
               </label>
@@ -299,7 +299,7 @@ export const DocModal: React.FC<DocModalProps> = ({
                 id="doc-type"
                 value={docType}
                 onChange={(e) => setDocType(e.target.value as DocType)}
-                className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
+                className="min-h-[40px] w-full rounded-lg border border-[#d1dad5] bg-white px-2.5 text-[14px] font-semibold text-[#111a16] focus:border-[#80ad95] focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
               >
                 {DOC_TYPES.map((dt) => (
                   <option key={dt} value={dt}>
@@ -312,15 +312,15 @@ export const DocModal: React.FC<DocModalProps> = ({
             <div>
               <label
                 htmlFor="doc-schedule-item"
-                className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-[#94a3b8]"
+                className="mb-1 block text-[13px] font-semibold text-[#42524a] dark:text-[#94a3b8]"
               >
-                Linked Schedule Scope (Optional)
+                Linked Schedule Scope
               </label>
               <select
                 id="doc-schedule-item"
                 value={scheduleItemId}
                 onChange={(e) => setScheduleItemId(e.target.value)}
-                className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
+                className="min-h-[40px] w-full rounded-lg border border-[#d1dad5] bg-white px-2.5 text-[14px] font-semibold text-[#111a16] focus:border-[#80ad95] focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
               >
                 <option value="">None (Project-level doc)</option>
                 {projectSchedules.map((s) => (
@@ -335,7 +335,7 @@ export const DocModal: React.FC<DocModalProps> = ({
           <div>
             <label
               htmlFor="doc-note"
-              className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-[#94a3b8]"
+              className="mb-1 block text-[13px] font-semibold text-[#42524a] dark:text-[#94a3b8]"
             >
               Short Note
             </label>
@@ -345,20 +345,20 @@ export const DocModal: React.FC<DocModalProps> = ({
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="e.g., Original signed contract or Revised electrical proposal"
-              className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc] dark:placeholder:text-slate-500"
+              className="min-h-[40px] w-full rounded-lg border border-[#d1dad5] bg-white px-3 text-[14px] text-[#111a16] placeholder:text-[#42524a]/60 focus:border-[#80ad95] focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
             />
           </div>
         </form>
 
-        <div className="flex items-center justify-between gap-3 border-t border-slate-200 px-5 py-3.5 pb-safe dark:border-[#334155]">
+        <div className="flex items-center justify-between gap-2 border-t border-[#d1dad5] px-4 py-3 pb-safe dark:border-[#334155]">
           {editingDoc ? (
             <button
               type="button"
               onClick={handleDelete}
-              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
+              className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-bold transition-colors ${
                 confirmDelete
-                  ? 'bg-rose-600 text-white hover:bg-rose-700'
-                  : 'text-rose-600 hover:bg-rose-500/10 dark:text-rose-400'
+                  ? 'bg-[#dc2626] text-white hover:bg-red-700'
+                  : 'text-[#dc2626] hover:bg-red-500/10 dark:text-red-400'
               }`}
             >
               <Trash2 className="h-4 w-4" />
@@ -372,14 +372,14 @@ export const DocModal: React.FC<DocModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[44px] rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-100 dark:border-[#334155] dark:text-[#94a3b8] dark:hover:bg-[#0f172a] dark:hover:text-white"
+              className="min-h-[42px] rounded-lg border border-[#d1dad5] px-4 py-2 text-[14px] font-semibold text-[#42524a] transition-colors hover:bg-[#f2f5f3] dark:border-[#334155] dark:text-[#94a3b8] dark:hover:bg-[#0f172a] dark:hover:text-white"
             >
               Cancel
             </button>
             <button
               type="submit"
               form="doc-entry-form"
-              className="min-h-[44px] rounded-lg bg-[#36784a] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#2c633d]"
+              className="min-h-[42px] rounded-lg bg-[#80ad95] px-5 py-2 text-[14px] font-bold text-[#0c1d14] transition-colors hover:bg-[#6d9b83]"
             >
               {editingDoc ? 'Save Link' : 'Add Doc'}
             </button>

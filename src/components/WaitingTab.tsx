@@ -1,9 +1,32 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, Check, Clock, Plus, UserCheck } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
+  Check,
+  Clock,
+  Plus,
+  UserCheck,
+} from 'lucide-react';
 import { useStore } from '../context/StoreContext';
-import { Project, ScheduleItem, ScheduleQueueSummary, TaskItem, Trade } from '../types';
+import {
+  LocationFilter,
+  Project,
+  ScheduleItem,
+  ScheduleQueueSummary,
+  SortMode,
+  TaskItem,
+  Trade,
+} from '../types';
 import { formatDurationLabel, getDaysWaiting } from '../utils/dates';
 import { getScheduleTaskQueue } from '../utils/dependencies';
+import { sortByTaskMode } from '../utils/sorting';
+import {
+  DueDateLabel,
+  LocationChip,
+  PriorityBadge,
+  nextLocationTag,
+} from './TaskRowBadges';
 
 interface WaitingEntry {
   task: TaskItem;
@@ -16,6 +39,8 @@ interface WaitingTabProps {
   allTasks: TaskItem[];
   projectFilter: string;
   tradeFilter: string;
+  locationFilter: LocationFilter;
+  sortMode: SortMode;
   projectMap: Map<string, Project>;
   tradeMap: Map<string, Trade>;
   onOpenScheduleDrawer: (item: ScheduleItem) => void;
@@ -28,13 +53,21 @@ export const WaitingTab: React.FC<WaitingTabProps> = ({
   allTasks,
   projectFilter,
   tradeFilter,
+  locationFilter,
+  sortMode,
   projectMap,
   tradeMap,
   onOpenScheduleDrawer,
   onEditTask,
   onAddNew,
 }) => {
-  const { toggleTaskWaiting, completeTask, updateTask } = useStore();
+  const {
+    toggleTaskWaiting,
+    completeTask,
+    updateTask,
+    setTaskLocationTag,
+    reorderTaskInTab,
+  } = useStore();
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
 
   const waitingEntries = useMemo<WaitingEntry[]>(() => {
@@ -44,6 +77,9 @@ export const WaitingTab: React.FC<WaitingTabProps> = ({
     for (const sched of openFilteredSchedules) {
       const queue = getScheduleTaskQueue(sched.id, allTasks);
       if (queue.activeTask && queue.activeTask.waiting_on) {
+        if (locationFilter !== 'all' && queue.activeTask.location_tag !== locationFilter) {
+          continue;
+        }
         entries.push({
           task: queue.activeTask,
           parentSchedule: sched,
@@ -57,6 +93,7 @@ export const WaitingTab: React.FC<WaitingTabProps> = ({
       if (t.status !== 'open' || !t.waiting_on) return false;
       if (projectFilter !== 'ALL' && t.project_id !== projectFilter) return false;
       if (tradeFilter !== 'ALL' && t.trade_id !== tradeFilter) return false;
+      if (locationFilter !== 'all' && t.location_tag !== locationFilter) return false;
       return true;
     });
 
@@ -68,10 +105,20 @@ export const WaitingTab: React.FC<WaitingTabProps> = ({
       });
     }
 
-    return entries.sort((a, b) =>
-      a.task.status_updated_at.localeCompare(b.task.status_updated_at)
-    );
-  }, [filteredScheduleItems, allTasks, projectFilter, tradeFilter]);
+    return sortByTaskMode(entries, sortMode);
+  }, [
+    filteredScheduleItems,
+    allTasks,
+    projectFilter,
+    tradeFilter,
+    locationFilter,
+    sortMode,
+  ]);
+
+  const visibleTaskIds = useMemo(
+    () => waitingEntries.map((e) => e.task.id),
+    [waitingEntries]
+  );
 
   const handleNoteBlur = (task: TaskItem) => {
     const draft = noteDrafts[task.id];
@@ -82,22 +129,21 @@ export const WaitingTab: React.FC<WaitingTabProps> = ({
 
   if (waitingEntries.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white/60 px-6 py-12 text-center dark:border-[#334155] dark:bg-[#1e293b]/50">
-        <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-[#36784a]/15 text-[#36784a] dark:text-emerald-400">
-          <Clock className="h-6 w-6" />
-        </div>
-        <h3 className="text-base font-semibold text-slate-900 dark:text-[#f8fafc]">
+      <div className="border-y border-[#d1dad5] bg-white px-4 py-10 text-center sm:rounded-lg sm:border dark:border-[#334155] dark:bg-[#1e293b]">
+        <p className="text-[16px] font-semibold text-[#111a16] dark:text-[#f8fafc]">
           Nothing stuck in Waiting
-        </h3>
-        <p className="mt-1 max-w-xs text-sm text-slate-500 dark:text-[#94a3b8]">
-          Active queue-head handoffs, quotes, and approvals you&apos;re waiting on show up here automatically.
+        </p>
+        <p className="mt-1 text-[13px] text-[#42524a] dark:text-[#94a3b8]">
+          {locationFilter !== 'all'
+            ? `No waiting ${locationFilter.toUpperCase()} tasks match your filters.`
+            : 'Pending proposals, COs, and handoffs you are waiting on appear here.'}
         </p>
         <button
           type="button"
           onClick={onAddNew}
-          className="mt-4 inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#36784a] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#2c633d]"
+          className="mt-3 inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#80ad95] px-4 py-2 text-[13px] font-bold text-[#0c1d14] hover:bg-[#6d9b83]"
         >
-          <Plus className="h-4 w-4" />
+          <Plus className="h-4 w-4 stroke-[2.5]" />
           <span>Track Waiting Task</span>
         </button>
       </div>
@@ -105,8 +151,8 @@ export const WaitingTab: React.FC<WaitingTabProps> = ({
   }
 
   return (
-    <div className="space-y-3">
-      {waitingEntries.map(({ task, parentSchedule, queueSummary }) => {
+    <div className="divide-y divide-[#d1dad5] border-y border-[#d1dad5] bg-white sm:rounded-lg sm:border dark:divide-[#334155] dark:border-[#334155] dark:bg-[#1e293b]">
+      {waitingEntries.map(({ task, parentSchedule, queueSummary }, idx) => {
         const proj = projectMap.get(task.project_id);
         const tradeId = parentSchedule?.trade_id ?? task.trade_id ?? null;
         const trade = tradeId ? tradeMap.get(tradeId) : undefined;
@@ -120,133 +166,158 @@ export const WaitingTab: React.FC<WaitingTabProps> = ({
 
         const ageClass =
           daysWaiting >= 5
-            ? 'bg-rose-500/15 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300'
+            ? 'bg-[#fee2e2] text-[#b91c1c] dark:bg-red-500/20 dark:text-red-300'
             : daysWaiting >= 3
-            ? 'bg-amber-500/15 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
-            : 'bg-slate-100 text-slate-700 dark:bg-[#0f172a] dark:text-slate-300';
+            ? 'bg-[#fef3c7] text-[#b45309] dark:bg-amber-500/20 dark:text-amber-300'
+            : 'bg-[#f2f5f3] text-[#42524a] dark:bg-[#0f172a] dark:text-[#94a3b8]';
 
         return (
-          <div
-            key={task.id}
-            className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-[#334155] dark:bg-[#1e293b]"
-          >
-            {/* Header Row: Parent Breadcrumb + Days Waiting Badge */}
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-[#94a3b8]">
-                  <span className="font-mono-tabular rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-bold text-slate-700 dark:bg-[#0f172a] dark:text-slate-200">
-                    {proj?.short_code ?? '—'}
-                  </span>
-                  {trade && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="inline-flex items-center gap-1 font-medium text-slate-600 dark:text-slate-300">
-                        <span
-                          className="h-2.5 w-2.5 shrink-0 rounded-full"
-                          style={{ backgroundColor: trade.color }}
-                        />
-                        <span>{trade.name}</span>
-                      </span>
-                    </>
-                  )}
-                  <span aria-hidden="true">·</span>
-                  {parentSchedule ? (
-                    <button
-                      type="button"
-                      onClick={() => onOpenScheduleDrawer(parentSchedule)}
-                      className="inline-flex min-w-0 items-center gap-1 font-semibold text-slate-700 hover:text-[#36784a] hover:underline dark:text-slate-200 dark:hover:text-emerald-400"
-                    >
-                      <span className="truncate">{parentSchedule.title}</span>
-                      <span className="font-mono-tabular shrink-0 text-[11px] font-normal text-slate-400">
-                        ({formatDurationLabel(parentSchedule.duration_days)})
-                      </span>
-                    </button>
-                  ) : (
-                    <span className="text-[11px] text-slate-400 dark:text-slate-500">
-                      Standalone
-                    </span>
-                  )}
-                </div>
-
+          <div key={task.id} className="px-2.5 py-2">
+            <div className="flex items-start gap-1.5">
+              {/* Left Edge: Compact Up/Down Reorder */}
+              <div className="flex shrink-0 flex-col gap-0.5 pt-0.5">
                 <button
                   type="button"
-                  onClick={() => onEditTask(task)}
-                  className="mt-1.5 block w-full text-left text-base font-bold leading-snug text-slate-900 hover:text-[#36784a] dark:text-[#f8fafc] dark:hover:text-emerald-400"
+                  disabled={idx === 0}
+                  onClick={() =>
+                    reorderTaskInTab('waiting', task.id, 'up', visibleTaskIds)
+                  }
+                  aria-label={`Move "${task.title}" up`}
+                  className="flex h-5 w-6 items-center justify-center rounded border border-[#d1dad5] bg-[#f2f5f3] text-[#42524a] hover:border-[#80ad95] hover:text-[#111a16] disabled:opacity-25 dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#94a3b8]"
                 >
-                  {task.title}
+                  <ArrowUp className="h-3 w-3" />
+                </button>
+                <button
+                  type="button"
+                  disabled={idx === waitingEntries.length - 1}
+                  onClick={() =>
+                    reorderTaskInTab('waiting', task.id, 'down', visibleTaskIds)
+                  }
+                  aria-label={`Move "${task.title}" down`}
+                  className="flex h-5 w-6 items-center justify-center rounded border border-[#d1dad5] bg-[#f2f5f3] text-[#42524a] hover:border-[#80ad95] hover:text-[#111a16] disabled:opacity-25 dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#94a3b8]"
+                >
+                  <ArrowDown className="h-3 w-3" />
                 </button>
               </div>
 
-              <span
-                className={`font-mono-tabular inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold ${ageClass}`}
-                title={`Waiting ${daysWaiting} day${daysWaiting === 1 ? '' : 's'}`}
-              >
-                <Clock className="h-3.5 w-3.5" />
-                <span>{daysWaiting}d</span>
-              </span>
-            </div>
+              {/* Center Content */}
+              <div className="min-w-0 flex-1">
+                <div className="flex items-start justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onEditTask(task)}
+                    className="block min-w-0 flex-1 text-left text-[16px] font-semibold leading-tight text-[#111a16] hover:text-[#2e6c4a] sm:text-[17px] dark:text-[#f8fafc] dark:hover:text-[#80ad95]"
+                  >
+                    {task.title}
+                  </button>
 
-            {/* Inline-Editable Follow-Up Note */}
-            <div className="mt-3">
-              <textarea
-                rows={2}
-                value={draftValue}
-                onChange={(e) =>
-                  setNoteDrafts((prev) => ({ ...prev, [task.id]: e.target.value }))
-                }
-                onBlur={() => handleNoteBlur(task)}
-                placeholder="Add who you're waiting on, quote $, or last follow-up date..."
-                aria-label={`Waiting note for ${task.title}`}
-                className="w-full resize-none rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-800 placeholder:text-slate-400 focus:border-[#36784a] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc] dark:focus:bg-[#0f172a]"
-              />
-            </div>
+                  <span
+                    className={`font-mono-tabular inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 text-[12px] font-bold ${ageClass}`}
+                    title={`Waiting ${daysWaiting} day${daysWaiting === 1 ? '' : 's'}`}
+                  >
+                    <Clock className="h-3 w-3" />
+                    <span>{daysWaiting}d</span>
+                  </span>
+                </div>
 
-            {/* Next After This Preview */}
-            {nextQueued && (
-              <div className="mt-2.5 flex items-center gap-1.5 rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs text-slate-600 dark:bg-[#0f172a]/70 dark:text-[#94a3b8]">
-                <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[#36784a] dark:text-emerald-400" />
-                <span className="truncate">
-                  <span className="font-medium text-slate-500 dark:text-slate-400">
-                    Next after this:{' '}
+                {/* Compact Single Metadata Row */}
+                <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] font-medium text-[#42524a] dark:text-[#94a3b8]">
+                  <PriorityBadge priority={task.priority} />
+                  <LocationChip
+                    locationTag={task.location_tag}
+                    onCycle={() =>
+                      setTaskLocationTag(task.id, nextLocationTag(task.location_tag))
+                    }
+                    showEmptyTrigger
+                  />
+                  <span className="font-mono-tabular font-bold text-[#111a16] dark:text-slate-200">
+                    {proj?.short_code ?? '—'}
                   </span>
-                  <span className="font-semibold text-slate-800 dark:text-slate-200">
-                    {nextQueued.title}
-                  </span>
-                  {extraAfterNext > 0 && (
-                    <span className="ml-1 font-mono-tabular text-[11px] text-slate-400">
-                      (+{extraAfterNext} more)
+                  {trade && (
+                    <span className="inline-flex items-center gap-1">
+                      <span
+                        className="h-2.5 w-2.5 rounded-full"
+                        style={{ backgroundColor: trade.color }}
+                      />
+                      <span>{trade.name}</span>
                     </span>
                   )}
-                </span>
+                  {parentSchedule && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <button
+                        type="button"
+                        onClick={() => onOpenScheduleDrawer(parentSchedule)}
+                        className="max-w-[180px] truncate font-semibold text-[#2e6c4a] hover:underline dark:text-[#80ad95]"
+                      >
+                        {parentSchedule.title} (
+                        {formatDurationLabel(parentSchedule.duration_days)})
+                      </button>
+                    </>
+                  )}
+                  {task.due_date && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <DueDateLabel dueDate={task.due_date} />
+                    </>
+                  )}
+                </div>
+
+                {/* Compact Inline-Editable Follow-Up Note */}
+                <input
+                  type="text"
+                  value={draftValue}
+                  onChange={(e) =>
+                    setNoteDrafts((prev) => ({ ...prev, [task.id]: e.target.value }))
+                  }
+                  onBlur={() => handleNoteBlur(task)}
+                  placeholder="Follow-up note (who, quote $, last ping)..."
+                  aria-label={`Waiting note for ${task.title}`}
+                  className="mt-1.5 min-h-[34px] w-full rounded border border-[#d1dad5] bg-[#f2f5f3] px-2 text-[13px] text-[#111a16] placeholder:text-[#42524a]/60 focus:border-[#80ad95] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
+                />
+
+                {/* Preview + Compact One-Tap Actions */}
+                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+                  {nextQueued ? (
+                    <span className="inline-flex min-w-0 items-center gap-1 text-[12px] text-[#42524a] dark:text-[#94a3b8]">
+                      <ArrowRight className="h-3 w-3 shrink-0 text-[#2e6c4a] dark:text-[#80ad95]" />
+                      <span className="truncate">
+                        Next: <strong className="text-[#111a16] dark:text-slate-200">{nextQueued.title}</strong>
+                        {extraAfterNext > 0 && ` (+${extraAfterNext})`}
+                      </span>
+                    </span>
+                  ) : (
+                    <span />
+                  )}
+
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const currentDraft = noteDrafts[task.id];
+                        toggleTaskWaiting(
+                          task.id,
+                          false,
+                          currentDraft !== undefined ? currentDraft : undefined
+                        );
+                      }}
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-[#d1dad5] bg-[#f2f5f3] px-2.5 text-[12px] font-bold text-[#111a16] transition-colors hover:border-[#80ad95] hover:text-[#2e6c4a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc] dark:hover:text-[#80ad95]"
+                    >
+                      <UserCheck className="h-3.5 w-3.5" />
+                      <span>My Turn</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => completeTask(task.id)}
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-[#80ad95] px-2.5 text-[12px] font-bold text-[#0c1d14] transition-colors hover:bg-[#6d9b83]"
+                    >
+                      <Check className="h-3.5 w-3.5 stroke-[2.75]" />
+                      <span>Done</span>
+                    </button>
+                  </div>
+                </div>
               </div>
-            )}
-
-            {/* One-Tap Action Buttons: My Turn + Mark Done */}
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  const currentDraft = noteDrafts[task.id];
-                  toggleTaskWaiting(
-                    task.id,
-                    false,
-                    currentDraft !== undefined ? currentDraft : undefined
-                  );
-                }}
-                className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 transition-colors hover:border-[#36784a] hover:bg-[#36784a]/10 hover:text-[#36784a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc] dark:hover:border-[#36784a] dark:hover:text-emerald-400"
-              >
-                <UserCheck className="h-4 w-4" />
-                <span>My Turn</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => completeTask(task.id)}
-                className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#36784a] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#2c633d]"
-              >
-                <Check className="h-4 w-4 stroke-[2.5]" />
-                <span>Mark Done</span>
-              </button>
             </div>
           </div>
         );

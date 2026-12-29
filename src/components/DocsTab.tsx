@@ -82,117 +82,119 @@ export const DocsTab: React.FC<DocsTabProps> = ({
   }, [documents, docTypeFilter, searchQuery, projectMap, tradeMap, scheduleMap]);
 
   return (
-    <div className="space-y-4">
-      {/* Top Action + Search + Trade Filter Bar */}
-      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-[#94a3b8]" />
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search contracts, proposals, cost sheets, or scopes..."
-            className="min-h-[42px] w-full rounded-xl border border-slate-200 bg-white pl-9 pr-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#f8fafc] dark:placeholder:text-slate-500"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              aria-label="Clear search"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1 sm:flex-none">
-            <Filter className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 dark:text-[#94a3b8]" />
-            <select
-              aria-label="Filter docs by trade"
-              value={tradeFilter}
-              onChange={(e) => onChangeTradeFilter(e.target.value)}
-              className={`min-h-[42px] w-full cursor-pointer rounded-xl border py-2 pl-8 pr-3 text-xs font-semibold transition-colors focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] sm:w-40 ${
-                tradeFilter !== 'ALL'
-                  ? 'border-[#36784a] bg-[#36784a]/15 text-slate-900 dark:text-[#f8fafc]'
-                  : 'border-slate-200 bg-white text-slate-700 dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#f8fafc]'
-              }`}
-            >
-              <option value="ALL">All Trades</option>
-              {trades.map((trade) => (
-                <option key={trade.id} value={trade.id}>
-                  {trade.name}
-                </option>
-              ))}
-            </select>
+    <div className="space-y-2">
+      {/* Compact Search + Trade + Add Bar */}
+      <div className="space-y-1.5 px-2.5 pt-1 sm:px-0">
+        <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#42524a] dark:text-[#94a3b8]" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search contracts, proposals, plans..."
+              className="min-h-[38px] w-full rounded-lg border border-[#d1dad5] bg-white pl-8 pr-8 text-[15px] text-[#111a16] placeholder:text-[#42524a]/65 focus:border-[#80ad95] focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#f8fafc] dark:placeholder:text-slate-500"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-[#42524a] hover:text-[#111a16] dark:text-[#94a3b8] dark:hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
           </div>
 
+          <div className="flex items-center gap-1.5">
+            <div className="relative flex-1 sm:flex-none">
+              <Filter className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#42524a] dark:text-[#94a3b8]" />
+              <select
+                aria-label="Filter docs by trade"
+                value={tradeFilter}
+                onChange={(e) => onChangeTradeFilter(e.target.value)}
+                className={`min-h-[38px] w-full cursor-pointer rounded-lg border py-1.5 pl-7 pr-2.5 text-[13px] font-semibold transition-colors focus:border-[#80ad95] focus:outline-none focus:ring-2 focus:ring-[#80ad95] sm:w-36 ${
+                  tradeFilter !== 'ALL'
+                    ? 'border-[#80ad95] bg-[#80ad95]/15 text-[#111a16] dark:text-[#f8fafc]'
+                    : 'border-[#d1dad5] bg-white text-[#111a16] dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#f8fafc]'
+                }`}
+              >
+                <option value="ALL">All Trades</option>
+                {trades.map((trade) => (
+                  <option key={trade.id} value={trade.id}>
+                    {trade.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              type="button"
+              onClick={onAddDoc}
+              className="inline-flex min-h-[38px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-[#80ad95] px-3 py-1.5 text-[13px] font-bold text-[#0c1d14] transition-colors hover:bg-[#6d9b83] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#80ad95]"
+            >
+              <Plus className="h-4 w-4 stroke-[2.5]" />
+              <span>Add Doc</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Doc Type Quick Filter Pills */}
+        <div
+          className="no-scrollbar flex items-center gap-1 overflow-x-auto pb-0.5"
+          role="group"
+          aria-label="Filter by document type"
+        >
           <button
             type="button"
-            onClick={onAddDoc}
-            className="inline-flex min-h-[42px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#36784a] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#2c633d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#36784a]"
+            onClick={() => setDocTypeFilter('ALL')}
+            className={`min-h-[30px] shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-[12px] font-bold transition-colors ${
+              docTypeFilter === 'ALL'
+                ? 'bg-[#80ad95] text-[#0c1d14]'
+                : 'border border-[#d1dad5] bg-white text-[#42524a] hover:bg-[#f2f5f3] dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8] dark:hover:text-[#f8fafc]'
+            }`}
           >
-            <Plus className="h-4 w-4 stroke-[2.5]" />
-            <span>Add Doc</span>
+            All
           </button>
+          {QUICK_DOC_TYPES.filter((t) => DOC_TYPES.includes(t)).map((docType) => (
+            <button
+              key={docType}
+              type="button"
+              onClick={() => setDocTypeFilter(docType)}
+              className={`min-h-[30px] shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-[12px] font-bold transition-colors ${
+                docTypeFilter === docType
+                  ? 'bg-[#80ad95] text-[#0c1d14]'
+                  : 'border border-[#d1dad5] bg-white text-[#42524a] hover:bg-[#f2f5f3] dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8] dark:hover:text-[#f8fafc]'
+              }`}
+            >
+              {docType}
+            </button>
+          ))}
         </div>
       </div>
 
-      {/* Doc Type Quick Filter Pills */}
-      <div
-        className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5"
-        role="group"
-        aria-label="Filter by document type"
-      >
-        <button
-          type="button"
-          onClick={() => setDocTypeFilter('ALL')}
-          className={`min-h-[34px] shrink-0 whitespace-nowrap rounded-lg px-3 py-1 text-xs font-semibold transition-colors ${
-            docTypeFilter === 'ALL'
-              ? 'bg-[#36784a] text-white'
-              : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8] dark:hover:text-[#f8fafc]'
-          }`}
-        >
-          All
-        </button>
-        {QUICK_DOC_TYPES.filter((t) => DOC_TYPES.includes(t)).map((docType) => (
-          <button
-            key={docType}
-            type="button"
-            onClick={() => setDocTypeFilter(docType)}
-            className={`min-h-[34px] shrink-0 whitespace-nowrap rounded-lg px-3 py-1 text-xs font-semibold transition-colors ${
-              docTypeFilter === docType
-                ? 'bg-[#36784a] text-white'
-                : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8] dark:hover:text-[#f8fafc]'
-            }`}
-          >
-            {docType}
-          </button>
-        ))}
-      </div>
-
-      {/* Document Cards Grid */}
+      {/* Dense Edge-to-Edge Document Rows */}
       {filteredDocs.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 bg-white px-6 py-12 text-center dark:border-[#334155] dark:bg-[#1e293b]">
-          <FileText className="mx-auto h-8 w-8 text-slate-400 dark:text-slate-500" />
-          <p className="mt-2.5 text-base font-semibold text-slate-900 dark:text-[#f8fafc]">
+        <div className="border-y border-dashed border-[#d1dad5] bg-white px-4 py-10 text-center sm:rounded-lg sm:border dark:border-[#334155] dark:bg-[#1e293b]">
+          <FileText className="mx-auto h-7 w-7 text-[#42524a] dark:text-[#94a3b8]" />
+          <p className="mt-2 text-[16px] font-semibold text-[#111a16] dark:text-[#f8fafc]">
             No matching documents
           </p>
-          <p className="mx-auto mt-1 max-w-sm text-sm text-slate-500 dark:text-[#94a3b8]">
-            Save tagged Google Drive, Dropbox, or OneDrive links for contracts, proposals, cost sheets, and plans.
+          <p className="mx-auto mt-1 max-w-sm text-[13px] text-[#42524a] dark:text-[#94a3b8]">
+            Save tagged Drive, Dropbox, or OneDrive links for contracts, proposals, cost sheets, and plans.
           </p>
           <button
             type="button"
             onClick={onAddDoc}
-            className="mt-5 inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#36784a] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#2c633d]"
+            className="mt-4 inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#80ad95] px-4 py-2 text-[14px] font-bold text-[#0c1d14] transition-colors hover:bg-[#6d9b83]"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-4 w-4 stroke-[2.5]" />
             <span>Add First Doc</span>
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <div className="divide-y divide-[#d1dad5] border-y border-[#d1dad5] bg-white sm:rounded-lg sm:border dark:divide-[#334155] dark:border-[#334155] dark:bg-[#1e293b]">
           {filteredDocs.map((doc) => {
             const project = projectMap.get(doc.project_id);
             const trade = tradeMap.get(doc.trade_id);
@@ -205,81 +207,70 @@ export const DocsTab: React.FC<DocsTabProps> = ({
             return (
               <article
                 key={doc.id}
-                className="group relative flex flex-col justify-between rounded-xl border border-slate-200 bg-white transition-colors hover:border-slate-300 dark:border-[#334155] dark:bg-[#1e293b] dark:hover:border-slate-600"
+                className="flex items-start gap-2 px-2.5 py-2 transition-colors hover:bg-[#f2f5f3]/60 dark:hover:bg-[#0f172a]/35"
               >
-                <a
-                  href={safeUrl ?? '#'}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={(e) => {
-                    if (!safeUrl) e.preventDefault();
-                  }}
-                  className="block flex-1 rounded-xl p-3.5 pr-12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#36784a]"
-                >
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                    <span className="font-mono-tabular rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-bold text-slate-700 dark:bg-[#0f172a] dark:text-slate-200">
-                      {project?.short_code ?? '—'}
-                    </span>
+                <div className="min-w-0 flex-1">
+                  <a
+                    href={safeUrl ?? '#'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => {
+                      if (!safeUrl) e.preventDefault();
+                    }}
+                    className="group block focus-visible:outline-none"
+                  >
+                    <div className="flex items-start gap-1.5">
+                      <h3 className="text-[16px] font-semibold leading-tight text-[#111a16] group-hover:text-[#2e6c4a] dark:text-[#f8fafc] dark:group-hover:text-[#80ad95]">
+                        {doc.title}
+                      </h3>
+                      <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#42524a] group-hover:text-[#2e6c4a] dark:text-[#94a3b8] dark:group-hover:text-[#80ad95]" />
+                    </div>
 
-                    <span
-                      style={{ backgroundColor: trade?.color ?? '#475569' }}
-                      className="inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold text-white"
-                    >
-                      {trade?.name ?? 'General'}
-                    </span>
+                    {/* Compact Single-Line Metadata */}
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] font-medium text-[#42524a] dark:text-[#94a3b8]">
+                      <span className="font-mono-tabular rounded bg-[#e8eeea] px-1.5 py-0.5 text-[11px] font-bold leading-none text-[#111a16] dark:bg-[#0f172a] dark:text-slate-200">
+                        {project?.short_code ?? '—'}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: trade?.color ?? '#475569' }}
+                        />
+                        <span>{trade?.name ?? 'General'}</span>
+                      </span>
+                      <span className="rounded border border-[#d1dad5] bg-[#f2f5f3] px-1.5 py-0.5 text-[11px] font-bold leading-none text-[#111a16] dark:border-[#334155] dark:bg-[#0f172a] dark:text-slate-200">
+                        {doc.doc_type}
+                      </span>
+                      <span className="text-[12px] opacity-80">{hostLabel}</span>
+                    </div>
 
-                    <span className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#94a3b8]">
-                      {doc.doc_type}
-                    </span>
-                  </div>
+                    {doc.note && (
+                      <p className="mt-1 line-clamp-1 text-[13px] text-[#42524a] dark:text-[#94a3b8]">
+                        {doc.note}
+                      </p>
+                    )}
+                  </a>
 
-                  <div className="mt-2 flex items-start gap-1.5">
-                    <h3 className="text-[15px] font-semibold leading-snug text-slate-900 group-hover:text-[#36784a] dark:text-[#f8fafc] dark:group-hover:text-emerald-300">
-                      {doc.title}
-                    </h3>
-                    <ExternalLink className="mt-1 h-3.5 w-3.5 shrink-0 text-slate-400 transition-colors group-hover:text-[#36784a] dark:text-[#94a3b8] dark:group-hover:text-emerald-300" />
-                  </div>
-
-                  {doc.note && (
-                    <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-500 dark:text-[#94a3b8]">
-                      {doc.note}
-                    </p>
-                  )}
-
-                  <div className="mt-2 text-[11px] font-medium text-slate-400 dark:text-slate-500">
-                    {hostLabel}
-                  </div>
-                </a>
-
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onEditDoc(doc);
-                  }}
-                  aria-label={`Edit "${doc.title}"`}
-                  className="absolute right-2 top-2 flex h-10 w-10 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#36784a] dark:text-[#94a3b8] dark:hover:bg-[#0f172a] dark:hover:text-white"
-                >
-                  <Pencil className="h-4 w-4" />
-                </button>
-
-                {linkedSched && (
-                  <div className="border-t border-slate-100 px-3.5 py-2 dark:border-[#334155]/70">
+                  {linkedSched && (
                     <button
                       type="button"
                       onClick={() => onOpenLinkedScheduleItem(linkedSched)}
-                      className="flex w-full items-center gap-1.5 text-left text-xs text-slate-500 transition-colors hover:text-[#36784a] dark:text-[#94a3b8] dark:hover:text-emerald-300"
+                      className="mt-1 inline-flex max-w-full items-center gap-1 text-left text-[13px] font-medium text-[#2e6c4a] hover:underline dark:text-[#80ad95]"
                     >
                       <Link2 className="h-3.5 w-3.5 shrink-0" />
-                      <span className="truncate font-medium">
-                        Scope: {linkedSched.title}
-                      </span>
-                      <span className="ml-auto shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-500 dark:bg-[#0f172a] dark:text-slate-400">
-                        {linkedSched.status === 'done' ? 'Done' : linkedSched.stage}
-                      </span>
+                      <span className="truncate">Scope: {linkedSched.title}</span>
                     </button>
-                  </div>
-                )}
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onEditDoc(doc)}
+                  aria-label={`Edit "${doc.title}"`}
+                  className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-lg text-[#42524a] transition-colors hover:bg-[#e8eeea] hover:text-[#111a16] dark:text-[#94a3b8] dark:hover:bg-[#0f172a] dark:hover:text-white"
+                >
+                  <Pencil className="h-4 w-4" />
+                </button>
               </article>
             );
           })}

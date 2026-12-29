@@ -52,7 +52,7 @@ export class ErrorBoundary extends React.Component<
               <button
                 type="button"
                 onClick={this.handleReload}
-                className="min-h-[44px] flex-1 rounded-xl bg-[#36784a] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#2c633d]"
+                className="min-h-[44px] flex-1 rounded-xl bg-[#80ad95] px-4 py-2.5 text-sm font-bold text-[#0c1d14] transition-colors hover:bg-[#6d9b83]"
               >
                 Reload SiteBzz
               </button>

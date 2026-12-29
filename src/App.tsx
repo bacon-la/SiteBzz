@@ -1,11 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
+  ArrowUpDown,
   CalendarRange,
   CheckSquare,
   Clock,
   FileText,
   Filter,
+  MapPin,
+  Phone,
   Plus,
   Radar,
   Settings,
@@ -25,10 +28,12 @@ import { WaitingTab } from './components/WaitingTab';
 import { StoreProvider, useStore } from './context/StoreContext';
 import { useOnlineStatus, usePWAInstall } from './hooks/usePWAInstall';
 import {
+  LocationFilter,
   MainTab,
   ProjectDocument,
   ScheduleItem,
   ScheduleSubView,
+  SortTabKey,
   TaskItem,
 } from './types';
 import { getTodayString } from './utils/dates';
@@ -37,15 +42,15 @@ import {
   getScheduleTaskQueue,
 } from './utils/dependencies';
 
-const CircularSawLogo: React.FC<{ className?: string }> = ({ className = 'h-8 w-8' }) => (
+const CircularSawLogo: React.FC<{ className?: string }> = ({ className = 'h-7 w-7' }) => (
   <svg
     xmlns="http://www.w3.org/2000/svg"
     viewBox="0 0 512 512"
     className={`shrink-0 ${className}`}
     aria-hidden="true"
   >
-    <rect width="512" height="512" rx="112" fill="#36784a" />
-    <g fill="#ffffff">
+    <rect width="512" height="512" rx="112" fill="#80ad95" />
+    <g fill="#0c1d14">
       <circle cx="300" cy="272" r="102" />
       <polygon points="282,372 304,396 314,373" transform="rotate(-48 300 272)" />
       <polygon points="282,372 304,396 314,373" transform="rotate(-24 300 272)" />
@@ -53,44 +58,44 @@ const CircularSawLogo: React.FC<{ className?: string }> = ({ className = 'h-8 w-
       <polygon points="282,372 304,396 314,373" transform="rotate(24 300 272)" />
       <polygon points="282,372 304,396 314,373" transform="rotate(48 300 272)" />
     </g>
-    <rect x="150" y="306" width="290" height="40" fill="#36784a" />
+    <rect x="150" y="306" width="290" height="40" fill="#80ad95" />
     <path
       d="M 250 166 L 216 140 Q 206 132 192 132 L 124 132 Q 92 132 86 168 L 80 232 Q 76 286 130 296 L 196 308 L 246 308 Z"
-      fill="#ffffff"
+      fill="#0c1d14"
     />
     <line
       x1="340"
       y1="172"
       x2="368"
       y2="142"
-      stroke="#ffffff"
+      stroke="#0c1d14"
       strokeWidth="28"
       strokeLinecap="round"
     />
-    <path d="M 183.4 308 A 122 122 0 1 1 416.6 308 Z" fill="#ffffff" />
+    <path d="M 183.4 308 A 122 122 0 1 1 416.6 308 Z" fill="#0c1d14" />
     <path
       d="M 120 174 Q 120 164 132 164 L 182 164 Q 196 164 190 178 L 168 242 Q 162 256 146 256 L 124 256 Q 110 256 112 240 Z"
-      fill="#36784a"
+      fill="#80ad95"
     />
-    <rect x="150" y="160" width="14" height="28" rx="6" fill="#ffffff" />
+    <rect x="150" y="160" width="14" height="28" rx="6" fill="#0c1d14" />
     <path
       d="M 230 172 A 122 122 0 0 0 183.4 308"
-      stroke="#36784a"
+      stroke="#80ad95"
       strokeWidth="8"
       strokeLinecap="round"
       fill="none"
     />
     <path
       d="M 330 190 A 88 88 0 0 1 384 249"
-      stroke="#36784a"
+      stroke="#80ad95"
       strokeWidth="10"
       strokeLinecap="round"
       fill="none"
     />
-    <circle cx="300" cy="272" r="15" fill="#36784a" />
+    <circle cx="300" cy="272" r="15" fill="#80ad95" />
     <path
       d="M 90 328 L 398 328 Q 422 328 436 296"
-      stroke="#ffffff"
+      stroke="#0c1d14"
       strokeWidth="20"
       strokeLinecap="round"
       strokeLinejoin="round"
@@ -100,7 +105,17 @@ const CircularSawLogo: React.FC<{ className?: string }> = ({ className = 'h-8 w-
 );
 
 function SiteBzzShell() {
-  const { projects, trades, scheduleItems, tasks, documents, toast, dismissToast } = useStore();
+  const {
+    projects,
+    trades,
+    scheduleItems,
+    tasks,
+    documents,
+    sortPrefs,
+    setSortPref,
+    toast,
+    dismissToast,
+  } = useStore();
   const isOnline = useOnlineStatus();
   const { isInstallable, isInstalled, install } = usePWAInstall();
 
@@ -108,6 +123,7 @@ function SiteBzzShell() {
   const [scheduleSubView, setScheduleSubView] = useState<ScheduleSubView>('sequence');
   const [projectFilter, setProjectFilter] = useState<string>('ALL');
   const [tradeFilter, setTradeFilter] = useState<string>('ALL');
+  const [locationFilter, setLocationFilter] = useState<LocationFilter>('all');
 
   // Schedule Item Drawer state
   const [drawerScheduleId, setDrawerScheduleId] = useState<string | null>(null);
@@ -193,24 +209,31 @@ function SiteBzzShell() {
     });
   }, [documents, projectFilter, tradeFilter]);
 
-  // Live Next & Waiting badge counts matching exact tab rules
-  const { nextCount, waitingCount } = useMemo(() => {
+  // Live Next, Waiting, and per-tab Location counts (Site / Office)
+  const { nextCount, waitingCount, tabLocationCounts } = useMemo(() => {
     const today = getTodayString();
-    let nextTotal = 0;
-    let waitingTotal = 0;
+    const nextCounts = { all: 0, site: 0, office: 0 };
+    const waitingCounts = { all: 0, site: 0, office: 0 };
+
+    const addTaskLoc = (bucket: { all: number; site: number; office: number }, task: TaskItem) => {
+      bucket.all++;
+      if (task.location_tag === 'site') bucket.site++;
+      else if (task.location_tag === 'office') bucket.office++;
+    };
 
     for (const sched of openFilteredScheduleItems) {
       const queue = getScheduleTaskQueue(sched.id, tasks);
       if (queue.activeTask) {
         if (queue.activeTask.waiting_on) {
-          waitingTotal++;
+          addTaskLoc(waitingCounts, queue.activeTask);
         } else if (!queue.activeTask.follow_up_date || queue.activeTask.follow_up_date <= today) {
-          nextTotal++;
+          addTaskLoc(nextCounts, queue.activeTask);
         }
       } else if (sched.owner_type === 'me') {
         const depEval = evaluateScheduleDependencies(sched, scheduleItems);
         if (depEval.isReady) {
-          nextTotal++;
+          nextCounts.all++;
+          nextCounts.site++; // ME-owned Ready-to-Do field work counts as SITE
         }
       }
     }
@@ -221,14 +244,34 @@ function SiteBzzShell() {
       if (tradeFilter !== 'ALL' && task.trade_id !== tradeFilter) continue;
 
       if (task.waiting_on) {
-        waitingTotal++;
+        addTaskLoc(waitingCounts, task);
       } else if (!task.follow_up_date || task.follow_up_date <= today) {
-        nextTotal++;
+        addTaskLoc(nextCounts, task);
       }
     }
 
-    return { nextCount: nextTotal, waitingCount: waitingTotal };
-  }, [openFilteredScheduleItems, scheduleItems, tasks, projectFilter, tradeFilter]);
+    const radarCounts = { all: 0, site: 0, office: 0 };
+    for (const t of filteredRadarTasks) {
+      addTaskLoc(radarCounts, t);
+    }
+
+    return {
+      nextCount: nextCounts.all,
+      waitingCount: waitingCounts.all,
+      tabLocationCounts: {
+        next: nextCounts,
+        waiting: waitingCounts,
+        radar: radarCounts,
+      },
+    };
+  }, [
+    openFilteredScheduleItems,
+    scheduleItems,
+    tasks,
+    filteredRadarTasks,
+    projectFilter,
+    tradeFilter,
+  ]);
 
   const doneCount = useMemo(
     () =>
@@ -236,6 +279,18 @@ function SiteBzzShell() {
       tasks.filter((t) => t.status === 'done').length,
     [scheduleItems, tasks]
   );
+
+  const activeSortTab: SortTabKey | null =
+    activeTab === 'Next'
+      ? 'next'
+      : activeTab === 'Waiting'
+      ? 'waiting'
+      : activeTab === 'Radar'
+      ? 'radar'
+      : null;
+
+  const activeLocCounts = activeSortTab ? tabLocationCounts[activeSortTab] : null;
+  const activeSortMode = activeSortTab ? sortPrefs[activeSortTab] : 'auto';
 
   const openQuickAdd = (mode?: QuickAddMode, presetDate?: string) => {
     setEditingTask(null);
@@ -307,55 +362,34 @@ function SiteBzzShell() {
     },
   ];
 
-  const activeHeadingMeta: Record<MainTab, { title: string; subtitle: string }> = {
-    Next: {
-      title: 'Next',
-      subtitle: 'Your active prep steps and ready-to-do field work right now.',
-    },
-    Waiting: {
-      title: 'Waiting',
-      subtitle: 'Active handoffs, proposals, and approvals tracked by days elapsed.',
-    },
-    Radar: {
-      title: 'Radar',
-      subtitle: 'Warranty callbacks and orphan punch tasks grouped by trade.',
-    },
-    Schedule: {
-      title: 'Schedule',
-      subtitle:
-        scheduleSubView === 'sequence'
-          ? 'Build-order sequence of planned & scheduled scopes with prep queues.'
-          : 'Rolling 14-day Mon–Fri business-day agenda starting today.',
-    },
-    Docs: {
-      title: 'Docs',
-      subtitle: 'Cloud links for contracts, proposals, cost sheets, and plans linked to scopes.',
-    },
-  };
+  const hasActiveFilters =
+    projectFilter !== 'ALL' ||
+    tradeFilter !== 'ALL' ||
+    (activeSortTab !== null && locationFilter !== 'all');
 
   return (
-    <div className="min-h-dvh bg-slate-50 text-slate-900 dark:bg-[#0f172a] dark:text-[#f8fafc] lg:flex">
+    <div className="min-h-dvh bg-[#f2f5f3] text-[#111a16] dark:bg-[#0f172a] dark:text-[#f8fafc] lg:flex">
       {/* DESKTOP SIDEBAR */}
-      <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-dvh lg:w-64 lg:shrink-0 lg:flex-col lg:border-r lg:border-slate-200 lg:bg-white lg:dark:border-[#334155] lg:dark:bg-[#1e293b]/80">
-        <div className="flex h-16 items-center gap-2.5 px-5">
-          <CircularSawLogo className="h-8 w-8" />
-          <span className="whitespace-nowrap text-lg font-bold tracking-tight text-slate-900 dark:text-[#f8fafc]">
+      <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-dvh lg:w-60 lg:shrink-0 lg:flex-col lg:border-r lg:border-[#d1dad5] lg:bg-white lg:dark:border-[#334155] lg:dark:bg-[#1e293b]/90">
+        <div className="flex h-14 items-center gap-2 px-4">
+          <CircularSawLogo className="h-7 w-7" />
+          <span className="whitespace-nowrap text-[17px] font-extrabold tracking-tight text-[#111a16] dark:text-[#f8fafc]">
             SiteBzz
           </span>
         </div>
 
-        <div className="px-4 pb-4">
+        <div className="px-3 pb-3">
           <button
             type="button"
             onClick={() => openQuickAdd()}
-            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#36784a] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#2c633d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#36784a] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#1e293b]"
+            className="flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg bg-[#80ad95] px-3 py-2 text-[14px] font-bold text-[#0c1d14] transition-colors hover:bg-[#6d9b83] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#80ad95] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#1e293b]"
           >
-            <Plus className="h-4 w-4 stroke-[2.5]" />
+            <Plus className="h-4 w-4 stroke-[2.75]" />
             <span>Add</span>
           </button>
         </div>
 
-        <nav className="flex-1 space-y-1 px-3" aria-label="Main navigation">
+        <nav className="flex-1 space-y-0.5 px-2.5" aria-label="Main navigation">
           {navItems.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -365,10 +399,10 @@ function SiteBzzShell() {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex min-h-[44px] w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-colors ${
+                className={`flex min-h-[40px] w-full items-center justify-between rounded-lg px-3 py-2 text-[14px] font-semibold transition-colors ${
                   active
-                    ? 'bg-[#36784a] text-white'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-[#94a3b8] dark:hover:bg-[#0f172a]/70 dark:hover:text-[#f8fafc]'
+                    ? 'bg-[#80ad95] font-bold text-[#0c1d14]'
+                    : 'text-[#42524a] hover:bg-[#f2f5f3] hover:text-[#111a16] dark:text-[#94a3b8] dark:hover:bg-[#0f172a]/70 dark:hover:text-[#f8fafc]'
                 }`}
               >
                 <span className="flex items-center gap-2.5">
@@ -376,12 +410,12 @@ function SiteBzzShell() {
                   <span>{tab.label}</span>
                 </span>
                 <span
-                  className={`font-mono-tabular rounded-md px-1.5 py-0.5 text-xs font-bold ${
+                  className={`font-mono-tabular rounded px-1.5 py-0.5 text-[12px] font-bold ${
                     active
-                      ? 'bg-white/20 text-white'
+                      ? 'bg-[#0c1d14]/15 text-[#0c1d14]'
                       : isPriorityBadge && tab.count > 0
-                      ? 'bg-[#36784a]/15 text-[#36784a] dark:bg-[#36784a]/25 dark:text-emerald-300'
-                      : 'text-slate-400 dark:text-slate-500'
+                      ? 'bg-[#80ad95]/20 text-[#2e6c4a] dark:bg-[#80ad95]/25 dark:text-[#80ad95]'
+                      : 'text-[#42524a]/70 dark:text-slate-500'
                   }`}
                 >
                   {tab.count}
@@ -391,14 +425,14 @@ function SiteBzzShell() {
           })}
         </nav>
 
-        <div className="space-y-1 border-t border-slate-200 p-3 dark:border-[#334155]">
+        <div className="space-y-0.5 border-t border-[#d1dad5] p-2.5 dark:border-[#334155]">
           {!isInstalled && isInstallable && (
             <button
               type="button"
               onClick={() => {
                 void install();
               }}
-              className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3.5 py-2 text-sm font-semibold text-[#36784a] transition-colors hover:bg-[#36784a]/10 dark:text-emerald-400"
+              className="flex min-h-[38px] w-full items-center gap-2.5 rounded-lg px-3 py-1.5 text-[13px] font-bold text-[#2e6c4a] transition-colors hover:bg-[#80ad95]/15 dark:text-[#80ad95]"
             >
               <Smartphone className="h-4 w-4 shrink-0" />
               <span>Install App</span>
@@ -408,13 +442,13 @@ function SiteBzzShell() {
           <button
             type="button"
             onClick={() => openSettings('archive')}
-            className="flex min-h-[42px] w-full items-center justify-between rounded-xl px-3.5 py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-[#94a3b8] dark:hover:bg-[#0f172a]/70 dark:hover:text-[#f8fafc]"
+            className="flex min-h-[38px] w-full items-center justify-between rounded-lg px-3 py-1.5 text-[13px] font-semibold text-[#42524a] transition-colors hover:bg-[#f2f5f3] hover:text-[#111a16] dark:text-[#94a3b8] dark:hover:bg-[#0f172a]/70 dark:hover:text-[#f8fafc]"
           >
             <span className="flex items-center gap-2.5">
               <Archive className="h-4 w-4 shrink-0" />
               <span>Done Archive</span>
             </span>
-            <span className="font-mono-tabular text-xs text-slate-400 dark:text-slate-500">
+            <span className="font-mono-tabular text-[12px] text-[#42524a]/75 dark:text-slate-500">
               {doneCount}
             </span>
           </button>
@@ -422,7 +456,7 @@ function SiteBzzShell() {
           <button
             type="button"
             onClick={() => openSettings('general')}
-            className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3.5 py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-[#94a3b8] dark:hover:bg-[#0f172a]/70 dark:hover:text-[#f8fafc]"
+            className="flex min-h-[38px] w-full items-center gap-2.5 rounded-lg px-3 py-1.5 text-[13px] font-semibold text-[#42524a] transition-colors hover:bg-[#f2f5f3] hover:text-[#111a16] dark:text-[#94a3b8] dark:hover:bg-[#0f172a]/70 dark:hover:text-[#f8fafc]"
           >
             <Settings className="h-4 w-4 shrink-0" />
             <span>Settings</span>
@@ -432,101 +466,70 @@ function SiteBzzShell() {
 
       {/* MAIN COLUMN */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* TOP STICKY BAR */}
-        <header className="sticky top-0 z-30 border-b border-slate-200 bg-slate-50/95 backdrop-blur-md dark:border-[#334155] dark:bg-[#0f172a]/95">
-          <div className="mx-auto max-w-5xl px-3.5 py-2.5 sm:px-6">
-            {/* Mobile Brand + Settings + Persistent + Add */}
-            <div className="mb-2 flex items-center justify-between gap-2 lg:hidden">
-              <div className="flex items-center gap-2">
-                <CircularSawLogo className="h-8 w-8" />
-                <span className="whitespace-nowrap text-base font-bold tracking-tight text-slate-900 dark:text-[#f8fafc]">
-                  SiteBzz
-                </span>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                {!isInstalled && isInstallable && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void install();
-                    }}
-                    aria-label="Install SiteBzz app"
-                    className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-[#36784a] transition-colors hover:bg-slate-100 dark:border-[#334155] dark:bg-[#1e293b] dark:text-emerald-400"
-                  >
-                    <Smartphone className="h-4 w-4" />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => openSettings('general')}
-                  aria-label="Open settings"
-                  className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-100 dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8] dark:hover:text-white"
-                >
-                  <Settings className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openQuickAdd()}
-                  className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#36784a] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#2c633d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#36784a]"
-                >
-                  <Plus className="h-4 w-4 stroke-[2.5]" />
-                  <span>Add</span>
-                </button>
-              </div>
+        {/* COMPACT STICKY TOP CHROME */}
+        <header className="sticky top-0 z-30 border-b border-[#d1dad5] bg-white/95 backdrop-blur-md dark:border-[#334155] dark:bg-[#1e293b]/95">
+          {/* Primary Single Top Bar (~46px) */}
+          <div className="mx-auto flex h-12 max-w-5xl items-center gap-1.5 px-2 sm:px-4">
+            {/* Compact Brand (Mobile/Tablet) */}
+            <div className="flex shrink-0 items-center gap-1.5 lg:hidden">
+              <CircularSawLogo className="h-7 w-7" />
+              <span className="hidden whitespace-nowrap text-[15px] font-extrabold tracking-tight text-[#111a16] xs:inline sm:inline dark:text-[#f8fafc]">
+                SiteBzz
+              </span>
             </div>
 
-            {/* Global Filter Row: Project Filter Pills + Trade Filter Dropdown */}
-            <div className="flex items-center justify-between gap-2.5">
-              <div
-                className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto"
-                role="group"
-                aria-label="Filter by project"
+            {/* Inline Scrollable Project Filter Pills (All | P1 | P2) */}
+            <div
+              className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+              role="group"
+              aria-label="Filter by project"
+            >
+              <button
+                type="button"
+                onClick={() => setProjectFilter('ALL')}
+                className={`min-h-[32px] shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-[12px] font-bold transition-colors ${
+                  projectFilter === 'ALL'
+                    ? 'bg-[#80ad95] text-[#0c1d14]'
+                    : 'border border-[#d1dad5] bg-[#f2f5f3] text-[#42524a] hover:text-[#111a16] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#94a3b8] dark:hover:text-[#f8fafc]'
+                }`}
               >
-                <button
-                  type="button"
-                  onClick={() => setProjectFilter('ALL')}
-                  className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                    projectFilter === 'ALL'
-                      ? 'bg-[#36784a] text-white'
-                      : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8] dark:hover:text-[#f8fafc]'
-                  }`}
-                >
-                  All
-                </button>
-                {projects.map((proj) => {
-                  const selected = projectFilter === proj.id;
-                  return (
-                    <button
-                      key={proj.id}
-                      type="button"
-                      onClick={() => setProjectFilter(proj.id)}
-                      title={proj.name}
-                      className={`font-mono-tabular min-h-[36px] shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                        selected
-                          ? 'bg-[#36784a] text-white'
-                          : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8] dark:hover:text-[#f8fafc]'
-                      }`}
-                    >
-                      {proj.short_code}
-                    </button>
-                  );
-                })}
-              </div>
+                All
+              </button>
+              {projects.map((proj) => {
+                const selected = projectFilter === proj.id;
+                return (
+                  <button
+                    key={proj.id}
+                    type="button"
+                    onClick={() => setProjectFilter(proj.id)}
+                    title={proj.name}
+                    className={`font-mono-tabular min-h-[32px] shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-[12px] font-bold transition-colors ${
+                      selected
+                        ? 'bg-[#80ad95] text-[#0c1d14]'
+                        : 'border border-[#d1dad5] bg-[#f2f5f3] text-[#42524a] hover:text-[#111a16] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#94a3b8] dark:hover:text-[#f8fafc]'
+                    }`}
+                  >
+                    {proj.short_code}
+                  </button>
+                );
+              })}
+            </div>
 
-              <div className="relative shrink-0">
-                <Filter className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 dark:text-[#94a3b8]" />
+            {/* Right Controls: Compact Trade Dropdown + Settings + Primary + Add */}
+            <div className="flex shrink-0 items-center gap-1">
+              <div className="relative">
+                <Filter className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#42524a] dark:text-[#94a3b8]" />
                 <select
                   aria-label="Filter by trade"
                   value={tradeFilter}
                   onChange={(e) => setTradeFilter(e.target.value)}
-                  className={`min-h-[36px] max-w-[148px] cursor-pointer rounded-lg border py-1.5 pl-8 pr-2.5 text-xs font-semibold transition-colors focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] sm:max-w-[180px] ${
+                  className={`h-8 max-w-[96px] cursor-pointer rounded-md border py-1 pl-6 pr-1.5 text-[12px] font-bold transition-colors focus:border-[#80ad95] focus:outline-none focus:ring-2 focus:ring-[#80ad95] sm:max-w-[160px] sm:pl-7 sm:pr-2 ${
                     tradeFilter !== 'ALL'
-                      ? 'border-[#36784a] bg-[#36784a]/15 text-slate-900 dark:text-[#f8fafc]'
-                      : 'border-slate-200 bg-white text-slate-700 dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#f8fafc]'
+                      ? 'border-[#80ad95] bg-[#80ad95]/20 text-[#111a16] dark:text-[#f8fafc]'
+                      : 'border-[#d1dad5] bg-[#f2f5f3] text-[#111a16] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]'
                   }`}
                 >
-                  <option value="ALL">All Trades</option>
+                  <option value="ALL">Trades</option>
                   {trades.map((trade) => (
                     <option key={trade.id} value={trade.id}>
                       {trade.name}
@@ -534,13 +537,138 @@ function SiteBzzShell() {
                   ))}
                 </select>
               </div>
+
+              {!isInstalled && isInstallable && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void install();
+                  }}
+                  aria-label="Install SiteBzz app"
+                  className="flex h-8 w-8 items-center justify-center rounded-md border border-[#d1dad5] bg-[#f2f5f3] text-[#2e6c4a] transition-colors hover:bg-[#e8eeea] lg:hidden dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#80ad95]"
+                >
+                  <Smartphone className="h-4 w-4" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => openSettings('general')}
+                aria-label="Open settings"
+                className="flex h-8 w-8 items-center justify-center rounded-md border border-[#d1dad5] bg-[#f2f5f3] text-[#42524a] transition-colors hover:bg-[#e8eeea] hover:text-[#111a16] lg:hidden dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#94a3b8] dark:hover:text-white"
+              >
+                <Settings className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openQuickAdd()}
+                className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-md bg-[#80ad95] px-2.5 text-[12px] font-extrabold text-[#0c1d14] transition-colors hover:bg-[#6d9b83] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#80ad95] lg:hidden"
+              >
+                <Plus className="h-3.5 w-3.5 stroke-[2.75]" />
+                <span>Add</span>
+              </button>
             </div>
           </div>
+
+          {/* Slim Filter / Sort Strip (Next, Waiting, Radar) */}
+          {activeSortTab && activeLocCounts && (
+            <div className="border-t border-[#d1dad5] bg-[#f2f5f3]/80 dark:border-[#334155] dark:bg-[#0f172a]/85">
+              <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-2 py-1.5 sm:px-4">
+                {/* Segmented Location Filter: All | Site N | Office M */}
+                <div
+                  role="group"
+                  aria-label="Filter by location tag"
+                  className="inline-flex items-center gap-1"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setLocationFilter('all')}
+                    className={`inline-flex min-h-[28px] items-center gap-1 rounded-md px-2 py-0.5 text-[12px] font-bold transition-colors ${
+                      locationFilter === 'all'
+                        ? 'bg-[#80ad95] text-[#0c1d14]'
+                        : 'border border-[#d1dad5] bg-white text-[#42524a] hover:text-[#111a16] dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8]'
+                    }`}
+                  >
+                    <span>All</span>
+                    <span className="font-mono-tabular text-[11px] opacity-80">
+                      {activeLocCounts.all}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setLocationFilter('site')}
+                    className={`inline-flex min-h-[28px] items-center gap-1 rounded-md border px-2 py-0.5 text-[12px] font-bold transition-colors ${
+                      locationFilter === 'site'
+                        ? 'border-[#f59e0b] bg-[#fef3c7] text-[#92400e] dark:border-amber-400 dark:bg-amber-500/25 dark:text-amber-200'
+                        : 'border-[#d1dad5] bg-white text-[#42524a] hover:text-[#111a16] dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8]'
+                    }`}
+                  >
+                    <MapPin className="h-3 w-3 shrink-0" />
+                    <span>Site</span>
+                    <span className="font-mono-tabular text-[11px] opacity-85">
+                      {activeLocCounts.site}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setLocationFilter('office')}
+                    className={`inline-flex min-h-[28px] items-center gap-1 rounded-md border px-2 py-0.5 text-[12px] font-bold transition-colors ${
+                      locationFilter === 'office'
+                        ? 'border-[#38bdf8] bg-[#e0f2fe] text-[#075985] dark:border-sky-400 dark:bg-sky-500/25 dark:text-sky-200'
+                        : 'border-[#d1dad5] bg-white text-[#42524a] hover:text-[#111a16] dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8]'
+                    }`}
+                  >
+                    <Phone className="h-3 w-3 shrink-0" />
+                    <span>Office</span>
+                    <span className="font-mono-tabular text-[11px] opacity-85">
+                      {activeLocCounts.office}
+                    </span>
+                  </button>
+                </div>
+
+                {/* Compact Auto | Manual Sort Pill */}
+                <div
+                  role="group"
+                  aria-label="Sort order mode"
+                  className="inline-flex shrink-0 items-center overflow-hidden rounded-md border border-[#d1dad5] bg-white dark:border-[#334155] dark:bg-[#1e293b]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setSortPref(activeSortTab, 'auto')}
+                    title="Auto-sort by Priority, Due Date, then Created"
+                    className={`inline-flex min-h-[28px] items-center gap-1 px-2 py-0.5 text-[11px] font-bold transition-colors ${
+                      activeSortMode === 'auto'
+                        ? 'bg-[#80ad95] text-[#0c1d14]'
+                        : 'text-[#42524a] hover:text-[#111a16] dark:text-[#94a3b8] dark:hover:text-white'
+                    }`}
+                  >
+                    <ArrowUpDown className="h-3 w-3" />
+                    <span>Auto</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSortPref(activeSortTab, 'manual')}
+                    title="Manual order (use arrows on rows)"
+                    className={`min-h-[28px] border-l border-[#d1dad5] px-2 py-0.5 text-[11px] font-bold transition-colors dark:border-[#334155] ${
+                      activeSortMode === 'manual'
+                        ? 'bg-[#80ad95] text-[#0c1d14]'
+                        : 'text-[#42524a] hover:text-[#111a16] dark:text-[#94a3b8] dark:hover:text-white'
+                    }`}
+                  >
+                    Manual
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </header>
 
         {/* OFFLINE BANNER */}
         {!isOnline && (
-          <div className="border-b border-amber-500/30 bg-amber-500/15 px-4 py-2 text-center text-xs font-semibold text-amber-800 dark:text-amber-200">
+          <div className="border-b border-amber-400/50 bg-[#fef3c7] px-3 py-1.5 text-center text-[12px] font-bold text-[#92400e] dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-200">
             <span className="inline-flex items-center gap-1.5">
               <WifiOff className="h-3.5 w-3.5" />
               Offline jobsite mode — changes save locally on this device.
@@ -548,30 +676,26 @@ function SiteBzzShell() {
           </div>
         )}
 
-        {/* MAIN CONTENT AREA */}
-        <main className="mx-auto w-full max-w-5xl flex-1 px-3.5 pb-24 pt-4 sm:px-6 lg:pb-10 lg:pt-6">
-          <div className="mb-4 flex items-baseline justify-between gap-4">
-            <div>
-              <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-[#f8fafc] sm:text-2xl">
-                {activeHeadingMeta[activeTab].title}
-              </h1>
-              <p className="mt-0.5 text-xs text-slate-500 dark:text-[#94a3b8] sm:text-sm">
-                {activeHeadingMeta[activeTab].subtitle}
-              </p>
-            </div>
-            {(projectFilter !== 'ALL' || tradeFilter !== 'ALL') && (
+        {/* MAIN CONTENT AREA (Edge-to-Edge on Mobile for Max Density) */}
+        <main className="mx-auto w-full max-w-5xl flex-1 pb-20 pt-1.5 sm:px-4 sm:pt-3 lg:pb-8">
+          {hasActiveFilters && (
+            <div className="mb-1.5 flex items-center justify-between px-2.5 sm:px-0">
+              <span className="text-[12px] font-semibold text-[#42524a] dark:text-[#94a3b8]">
+                Filtered view active
+              </span>
               <button
                 type="button"
                 onClick={() => {
                   setProjectFilter('ALL');
                   setTradeFilter('ALL');
+                  setLocationFilter('all');
                 }}
-                className="shrink-0 text-xs font-semibold text-[#36784a] hover:underline dark:text-emerald-400"
+                className="text-[12px] font-bold text-[#2e6c4a] hover:underline dark:text-[#80ad95]"
               >
                 Reset filters
               </button>
-            )}
-          </div>
+            </div>
+          )}
 
           {activeTab === 'Next' && (
             <NextTab
@@ -580,6 +704,8 @@ function SiteBzzShell() {
               allTasks={tasks}
               projectFilter={projectFilter}
               tradeFilter={tradeFilter}
+              locationFilter={locationFilter}
+              sortMode={sortPrefs.next}
               projectMap={projectMap}
               tradeMap={tradeMap}
               onOpenScheduleDrawer={openScheduleDrawer}
@@ -594,6 +720,8 @@ function SiteBzzShell() {
               allTasks={tasks}
               projectFilter={projectFilter}
               tradeFilter={tradeFilter}
+              locationFilter={locationFilter}
+              sortMode={sortPrefs.waiting}
               projectMap={projectMap}
               tradeMap={tradeMap}
               onOpenScheduleDrawer={openScheduleDrawer}
@@ -605,6 +733,8 @@ function SiteBzzShell() {
           {activeTab === 'Radar' && (
             <RadarTab
               radarTasks={filteredRadarTasks}
+              locationFilter={locationFilter}
+              sortMode={sortPrefs.radar}
               scheduleMap={scheduleMap}
               projectMap={projectMap}
               tradeMap={tradeMap}
@@ -655,10 +785,10 @@ function SiteBzzShell() {
         </main>
       </div>
 
-      {/* MOBILE FIXED BOTTOM NAVIGATION BAR (5 Compact Tabs with Next & Waiting Count Badges) */}
+      {/* SLIM MOBILE FIXED BOTTOM NAVIGATION BAR */}
       <nav
         aria-label="Primary tabs"
-        className="fixed bottom-0 left-0 right-0 z-40 border-t border-slate-200 bg-white/95 pb-safe backdrop-blur-md dark:border-[#334155] dark:bg-[#1e293b]/95 lg:hidden"
+        className="fixed bottom-0 left-0 right-0 z-40 border-t border-[#d1dad5] bg-white/95 pb-safe backdrop-blur-md dark:border-[#334155] dark:bg-[#1e293b]/95 lg:hidden"
       >
         <div className="grid grid-cols-5 gap-1 px-1.5 py-1.5">
           {navItems.map((tab) => {
@@ -669,29 +799,29 @@ function SiteBzzShell() {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`relative flex min-h-[50px] flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 py-1.5 transition-colors ${
+                className={`relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 py-1 transition-colors ${
                   active
-                    ? 'bg-[#36784a] text-white'
-                    : 'text-slate-500 hover:text-slate-900 dark:text-[#94a3b8] dark:hover:text-[#f8fafc]'
+                    ? 'bg-[#80ad95] text-[#0c1d14]'
+                    : 'text-[#42524a] hover:text-[#111a16] dark:text-[#94a3b8] dark:hover:text-[#f8fafc]'
                 }`}
               >
                 <div className="relative">
                   <Icon className="h-[18px] w-[18px] shrink-0" />
                   {tab.showMobileBadge && tab.count > 0 && (
                     <span
-                      className={`font-mono-tabular absolute -right-3 -top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none ${
+                      className={`font-mono-tabular absolute -right-3 -top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-extrabold leading-none ${
                         active
-                          ? 'bg-white text-[#36784a]'
+                          ? 'bg-[#0c1d14] text-white'
                           : tab.id === 'Waiting'
                           ? 'bg-amber-500 text-slate-950'
-                          : 'bg-[#36784a] text-white'
+                          : 'bg-[#80ad95] text-[#0c1d14]'
                       }`}
                     >
                       {tab.count}
                     </span>
                   )}
                 </div>
-                <span className="whitespace-nowrap text-[10px] font-semibold leading-none tracking-tight">
+                <span className="whitespace-nowrap text-[11px] font-bold leading-none tracking-tight">
                   {tab.label}
                 </span>
               </button>
@@ -704,7 +834,7 @@ function SiteBzzShell() {
       {toast && (
         <div
           role="status"
-          className="fixed bottom-20 left-1/2 z-50 flex w-[calc(100%-1.75rem)] max-w-md -translate-x-1/2 items-center justify-between gap-3 rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-sm text-white shadow-xl lg:bottom-6 dark:border-[#334155] dark:bg-[#1e293b]"
+          className="fixed bottom-16 left-1/2 z-50 flex w-[calc(100%-1.25rem)] max-w-md -translate-x-1/2 items-center justify-between gap-2 rounded-lg border border-[#334155] bg-[#111a16] px-3.5 py-2.5 text-[14px] text-white shadow-xl lg:bottom-5 dark:bg-[#1e293b]"
         >
           <span className="truncate font-medium">{toast.message}</span>
           <div className="flex shrink-0 items-center gap-2">
@@ -715,7 +845,7 @@ function SiteBzzShell() {
                   toast.onUndo?.();
                   dismissToast();
                 }}
-                className="rounded-md bg-[#36784a] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#2c633d]"
+                className="rounded-md bg-[#80ad95] px-2.5 py-1 text-[12px] font-bold text-[#0c1d14] hover:bg-[#6d9b83]"
               >
                 {toast.undoLabel ?? 'Undo'}
               </button>
@@ -744,6 +874,7 @@ function SiteBzzShell() {
         editingTask={editingTask}
         defaultMode={quickAddDefaultMode}
         defaultTaskBucket={defaultTaskBucket}
+        defaultLocationTag={locationFilter === 'all' ? null : locationFilter}
         defaultProjectId={projectFilter !== 'ALL' ? projectFilter : projects[0]?.id ?? ''}
         defaultTradeId={tradeFilter !== 'ALL' ? tradeFilter : trades[0]?.id ?? ''}
         defaultDate={quickAddPresetDate}

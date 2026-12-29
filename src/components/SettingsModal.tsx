@@ -196,32 +196,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       aria-labelledby="settings-title"
     >
       <div
-        className="flex h-[90dvh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-slate-200 bg-white shadow-2xl sm:h-full sm:max-w-lg sm:rounded-none sm:border-l sm:border-t-0 dark:border-[#334155] dark:bg-[#1e293b]"
+        className="flex h-[92dvh] w-full flex-col overflow-hidden rounded-t-xl border-t border-[#d1dad5] bg-white shadow-2xl sm:h-full sm:max-w-lg sm:rounded-none sm:border-l sm:border-t-0 dark:border-[#334155] dark:bg-[#1e293b]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-[#334155]">
-          <h2 id="settings-title" className="text-base font-bold text-slate-900 dark:text-[#f8fafc]">
+        <div className="flex items-center justify-between border-b border-[#d1dad5] px-4 py-3 dark:border-[#334155]">
+          <h2 id="settings-title" className="text-[17px] font-bold text-[#111a16] dark:text-[#f8fafc]">
             Settings & Data
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close settings"
-            className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-[#94a3b8] dark:hover:bg-[#0f172a] dark:hover:text-white"
+            className="flex h-10 w-10 items-center justify-center rounded-lg text-[#42524a] transition-colors hover:bg-[#f2f5f3] hover:text-[#111a16] dark:text-[#94a3b8] dark:hover:bg-[#0f172a] dark:hover:text-white"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="border-b border-slate-200 px-5 py-2.5 dark:border-[#334155]">
-          <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1 dark:bg-[#0f172a]">
+        <div className="border-b border-[#d1dad5] px-4 py-2 dark:border-[#334155]">
+          <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#f2f5f3] p-0.5 dark:bg-[#0f172a]">
             <button
               type="button"
               onClick={() => setSection('general')}
-              className={`min-h-[36px] rounded-md px-2 text-xs font-semibold transition-colors ${
+              className={`min-h-[34px] rounded-md px-2 text-[13px] font-bold transition-colors ${
                 section === 'general'
-                  ? 'bg-[#36784a] text-white'
-                  : 'text-slate-600 hover:text-slate-900 dark:text-[#94a3b8] dark:hover:text-white'
+                  ? 'bg-[#80ad95] text-[#0c1d14]'
+                  : 'text-[#42524a] hover:text-[#111a16] dark:text-[#94a3b8] dark:hover:text-white'
               }`}
             >
               General
@@ -229,10 +229,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <button
               type="button"
               onClick={() => setSection('setup')}
-              className={`min-h-[36px] rounded-md px-2 text-xs font-semibold transition-colors ${
+              className={`min-h-[34px] rounded-md px-2 text-[13px] font-bold transition-colors ${
                 section === 'setup'
-                  ? 'bg-[#36784a] text-white'
-                  : 'text-slate-600 hover:text-slate-900 dark:text-[#94a3b8] dark:hover:text-white'
+                  ? 'bg-[#80ad95] text-[#0c1d14]'
+                  : 'text-[#42524a] hover:text-[#111a16] dark:text-[#94a3b8] dark:hover:text-white'
               }`}
             >
               Projects & Trades
@@ -240,10 +240,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <button
               type="button"
               onClick={() => setSection('archive')}
-              className={`min-h-[36px] rounded-md px-2 text-xs font-semibold transition-colors ${
+              className={`min-h-[34px] rounded-md px-2 text-[13px] font-bold transition-colors ${
                 section === 'archive'
-                  ? 'bg-[#36784a] text-white'
-                  : 'text-slate-600 hover:text-slate-900 dark:text-[#94a3b8] dark:hover:text-white'
+                  ? 'bg-[#80ad95] text-[#0c1d14]'
+                  : 'text-[#42524a] hover:text-[#111a16] dark:text-[#94a3b8] dark:hover:text-white'
               }`}
             >
               Archive ({totalDoneCount})
@@ -251,54 +251,54 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-5 py-4">
+        <div className="flex-1 overflow-y-auto px-4 py-4">
           {section === 'general' && (
-            <div className="space-y-6">
+            <div className="space-y-5">
               {/* Theme Switcher */}
               <section>
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-[#f8fafc]">
+                <h3 className="text-[15px] font-bold text-[#111a16] dark:text-[#f8fafc]">
                   Appearance
                 </h3>
-                <p className="mt-0.5 text-xs text-slate-500 dark:text-[#94a3b8]">
-                  Dark mode is optimized for early mornings; switch to Light mode in bright outdoor sun.
+                <p className="mt-0.5 text-[13px] text-[#42524a] dark:text-[#94a3b8]">
+                  Light mode is default for outdoor sun readability; switch to Dark mode for early mornings.
                 </p>
-                <div className="mt-3 grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setTheme('dark')}
-                    className={`flex min-h-[44px] items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold transition-colors ${
-                      theme === 'dark'
-                        ? 'border-[#36784a] bg-[#36784a] text-white'
-                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#94a3b8]'
-                    }`}
-                  >
-                    <Moon className="h-4 w-4" />
-                    <span>Dark Mode</span>
-                  </button>
+                <div className="mt-2.5 grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => setTheme('light')}
-                    className={`flex min-h-[44px] items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold transition-colors ${
+                    className={`flex min-h-[42px] items-center justify-center gap-2 rounded-lg border px-3 py-2 text-[14px] font-bold transition-colors ${
                       theme === 'light'
-                        ? 'border-[#36784a] bg-[#36784a] text-white'
-                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#94a3b8]'
+                        ? 'border-[#80ad95] bg-[#80ad95] text-[#0c1d14]'
+                        : 'border-[#d1dad5] bg-[#f2f5f3] text-[#111a16] hover:bg-[#e8eeea] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#94a3b8]'
                     }`}
                   >
                     <Sun className="h-4 w-4" />
                     <span>Light Mode</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTheme('dark')}
+                    className={`flex min-h-[42px] items-center justify-center gap-2 rounded-lg border px-3 py-2 text-[14px] font-bold transition-colors ${
+                      theme === 'dark'
+                        ? 'border-[#80ad95] bg-[#80ad95] text-[#0c1d14]'
+                        : 'border-[#d1dad5] bg-[#f2f5f3] text-[#111a16] hover:bg-[#e8eeea] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#94a3b8]'
+                    }`}
+                  >
+                    <Moon className="h-4 w-4" />
+                    <span>Dark Mode</span>
                   </button>
                 </div>
               </section>
 
               {/* Install App (PWA) */}
               {!isInstalled && (isInstallable || isIOS) && (
-                <section className="border-t border-slate-200 pt-5 dark:border-[#334155]">
+                <section className="border-t border-[#d1dad5] pt-4 dark:border-[#334155]">
                   <div className="flex items-center justify-between gap-3">
                     <div>
-                      <h3 className="text-sm font-semibold text-slate-900 dark:text-[#f8fafc]">
+                      <h3 className="text-[15px] font-bold text-[#111a16] dark:text-[#f8fafc]">
                         Install for Offline Jobsite Use
                       </h3>
-                      <p className="mt-0.5 text-xs text-slate-500 dark:text-[#94a3b8]">
+                      <p className="mt-0.5 text-[13px] text-[#42524a] dark:text-[#94a3b8]">
                         Add SiteBzz to your home screen for full-screen standalone access offline.
                       </p>
                     </div>
@@ -308,7 +308,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         onClick={() => {
                           void install();
                         }}
-                        className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg bg-[#36784a] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#2c633d]"
+                        className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg bg-[#80ad95] px-3.5 py-2 text-[13px] font-bold text-[#0c1d14] transition-colors hover:bg-[#6d9b83]"
                       >
                         <Smartphone className="h-4 w-4" />
                         <span>Install App</span>
@@ -317,7 +317,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <button
                         type="button"
                         onClick={() => setShowIOSGuide((prev) => !prev)}
-                        className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg bg-[#36784a] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#2c633d]"
+                        className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg bg-[#80ad95] px-3.5 py-2 text-[13px] font-bold text-[#0c1d14] transition-colors hover:bg-[#6d9b83]"
                       >
                         <Smartphone className="h-4 w-4" />
                         <span>Install on iOS</span>
@@ -325,12 +325,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     )}
                   </div>
                   {showIOSGuide && isIOS && (
-                    <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-600 dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#94a3b8]">
-                      1. Tap the <strong className="text-slate-900 dark:text-white">Share</strong>{' '}
+                    <div className="mt-2.5 rounded-lg border border-[#d1dad5] bg-[#f2f5f3] p-3 text-[13px] leading-relaxed text-[#42524a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#94a3b8]">
+                      1. Tap the <strong className="text-[#111a16] dark:text-white">Share</strong>{' '}
                       icon in Safari&apos;s toolbar.
                       <br />
                       2. Scroll down and tap{' '}
-                      <strong className="text-slate-900 dark:text-white">
+                      <strong className="text-[#111a16] dark:text-white">
                         Add to Home Screen
                       </strong>
                       .
@@ -340,19 +340,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               )}
 
               {/* JSON Backup & Restore */}
-              <section className="border-t border-slate-200 pt-5 dark:border-[#334155]">
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-[#f8fafc]">
+              <section className="border-t border-[#d1dad5] pt-4 dark:border-[#334155]">
+                <h3 className="text-[15px] font-bold text-[#111a16] dark:text-[#f8fafc]">
                   Offline Backup (JSON)
                 </h3>
-                <p className="mt-0.5 text-xs text-slate-500 dark:text-[#94a3b8]">
-                  Export projects, trades, schedule items, tasks, and document links. Imports accept both current and legacy SiteBzz backup files.
+                <p className="mt-0.5 text-[13px] text-[#42524a] dark:text-[#94a3b8]">
+                  Export projects, trades, schedule items, tasks, sort prefs, and document links.
                 </p>
 
-                <div className="mt-3 grid grid-cols-2 gap-2">
+                <div className="mt-2.5 grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={handleExport}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-100 dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc] dark:hover:bg-slate-800"
+                    className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-lg border border-[#d1dad5] bg-[#f2f5f3] px-3 py-2 text-[14px] font-semibold text-[#111a16] transition-colors hover:bg-[#e8eeea] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc] dark:hover:bg-slate-800"
                   >
                     <Download className="h-4 w-4" />
                     <span>Export JSON</span>
@@ -360,7 +360,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-100 dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc] dark:hover:bg-slate-800"
+                    className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-lg border border-[#d1dad5] bg-[#f2f5f3] px-3 py-2 text-[14px] font-semibold text-[#111a16] transition-colors hover:bg-[#e8eeea] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc] dark:hover:bg-slate-800"
                   >
                     <Upload className="h-4 w-4" />
                     <span>Import JSON</span>
@@ -378,7 +378,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <button
                     type="button"
                     onClick={handleDownloadLegacyBackup}
-                    className="mt-2.5 flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-800 transition-colors hover:bg-amber-500/20 dark:text-amber-300"
+                    className="mt-2 flex min-h-[38px] w-full items-center justify-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-[13px] font-semibold text-[#92400e] transition-colors hover:bg-amber-500/20 dark:text-amber-300"
                   >
                     <History className="h-4 w-4" />
                     <span>Download Legacy Backup (Pre-Migration)</span>
@@ -387,10 +387,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 {importFeedback && (
                   <p
-                    className={`mt-2.5 rounded-lg px-3 py-2 text-xs font-medium ${
+                    className={`mt-2 rounded-lg px-3 py-2 text-[13px] font-semibold ${
                       importFeedback.ok
-                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                        : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                        ? 'bg-[#80ad95]/20 text-[#2e6c4a] dark:text-[#80ad95]'
+                        : 'bg-red-500/15 text-[#dc2626] dark:text-red-300'
                     }`}
                   >
                     {importFeedback.msg}
@@ -399,20 +399,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </section>
 
               {/* Done Archive Quick Jump */}
-              <section className="border-t border-slate-200 pt-5 dark:border-[#334155]">
-                <div className="flex items-center justify-between">
+              <section className="border-t border-[#d1dad5] pt-4 dark:border-[#334155]">
+                <div className="flex items-center justify-between gap-2">
                   <div>
-                    <h3 className="text-sm font-semibold text-slate-900 dark:text-[#f8fafc]">
+                    <h3 className="text-[15px] font-bold text-[#111a16] dark:text-[#f8fafc]">
                       Done Archive
                     </h3>
-                    <p className="mt-0.5 text-xs text-slate-500 dark:text-[#94a3b8]">
+                    <p className="mt-0.5 text-[13px] text-[#42524a] dark:text-[#94a3b8]">
                       Inspect or reopen completed schedule items and tasks.
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setSection('archive')}
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:border-[#334155] dark:bg-[#0f172a] dark:text-slate-100"
+                    className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-lg border border-[#d1dad5] bg-[#f2f5f3] px-3 py-1.5 text-[13px] font-semibold text-[#111a16] hover:bg-[#e8eeea] dark:border-[#334155] dark:bg-[#0f172a] dark:text-slate-100"
                   >
                     <Archive className="h-3.5 w-3.5" />
                     <span className="tabular-nums">View ({totalDoneCount})</span>
@@ -421,15 +421,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </section>
 
               {/* Sample Data Reset */}
-              <section className="border-t border-slate-200 pt-5 dark:border-[#334155]">
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-[#f8fafc]">
+              <section className="border-t border-[#d1dad5] pt-4 dark:border-[#334155]">
+                <h3 className="text-[15px] font-bold text-[#111a16] dark:text-[#f8fafc]">
                   Sample Data
                 </h3>
-                <p className="mt-0.5 text-xs text-slate-500 dark:text-[#94a3b8]">
+                <p className="mt-0.5 text-[13px] text-[#42524a] dark:text-[#94a3b8]">
                   Start fresh with an empty slate while keeping your projects and trades.
                 </p>
 
-                <div className="mt-3 flex flex-wrap items-center gap-2">
+                <div className="mt-2.5 flex flex-wrap items-center gap-2">
                   {confirmClear ? (
                     <>
                       <button
@@ -438,7 +438,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           clearSampleData();
                           setConfirmClear(false);
                         }}
-                        className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700"
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#dc2626] px-3.5 py-2 text-[13px] font-bold text-white hover:bg-red-700"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                         <span>Yes, Clear All Data</span>
@@ -446,7 +446,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <button
                         type="button"
                         onClick={() => setConfirmClear(false)}
-                        className="min-h-[42px] rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 dark:border-[#334155] dark:text-[#94a3b8]"
+                        className="min-h-[40px] rounded-lg border border-[#d1dad5] px-3 py-2 text-[13px] font-semibold text-[#42524a] dark:border-[#334155] dark:text-[#94a3b8]"
                       >
                         Cancel
                       </button>
@@ -455,7 +455,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setConfirmClear(true)}
-                      className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-500/20 dark:text-rose-300"
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-red-300 bg-red-50 px-3.5 py-2 text-[13px] font-bold text-[#b91c1c] hover:bg-red-100 dark:border-red-500/40 dark:bg-red-500/10 dark:text-red-300"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                       <span>Clear Sample Data</span>
@@ -466,7 +466,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <button
                       type="button"
                       onClick={reloadSampleData}
-                      className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-[#334155] dark:bg-[#0f172a] dark:text-slate-200"
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#d1dad5] bg-[#f2f5f3] px-3.5 py-2 text-[13px] font-semibold text-[#111a16] hover:bg-[#e8eeea] dark:border-[#334155] dark:bg-[#0f172a] dark:text-slate-200"
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
                       <span>Load Sample Data</span>
@@ -478,18 +478,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           )}
 
           {section === 'setup' && (
-            <div className="space-y-6">
+            <div className="space-y-5">
               {setupError && (
-                <div className="rounded-lg bg-rose-500/15 px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300">
+                <div className="rounded-lg bg-red-500/15 px-3 py-2 text-[13px] font-semibold text-[#b91c1c] dark:text-red-300">
                   {setupError}
                 </div>
               )}
 
               <section>
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-[#f8fafc]">
+                <h3 className="text-[15px] font-bold text-[#111a16] dark:text-[#f8fafc]">
                   Active Projects
                 </h3>
-                <div className="mt-2.5 space-y-2">
+                <div className="mt-2 space-y-2">
                   {projects.map((proj) => (
                     <ProjectEditorRow
                       key={proj.id}
@@ -506,41 +506,41 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   ))}
                 </div>
 
-                <form onSubmit={handleAddProject} className="mt-3 flex items-center gap-2">
+                <form onSubmit={handleAddProject} className="mt-2.5 flex items-center gap-1.5">
                   <input
                     type="text"
                     value={newProjCode}
                     onChange={(e) => setNewProjCode(e.target.value)}
                     placeholder="Code (P3)"
                     maxLength={6}
-                    className="font-mono-tabular min-h-[40px] w-24 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold uppercase text-slate-900 focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
+                    className="font-mono-tabular min-h-[40px] w-24 rounded-lg border border-[#d1dad5] bg-white px-2.5 text-[13px] font-bold uppercase text-[#111a16] focus:border-[#80ad95] focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
                   />
                   <input
                     type="text"
                     value={newProjName}
                     onChange={(e) => setNewProjName(e.target.value)}
                     placeholder="New project name..."
-                    className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900 focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
+                    className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-[#d1dad5] bg-white px-2.5 text-[14px] text-[#111a16] focus:border-[#80ad95] focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
                   />
                   <button
                     type="submit"
-                    className="inline-flex h-10 items-center gap-1 rounded-lg bg-[#36784a] px-3 text-xs font-semibold text-white hover:bg-[#2c633d]"
+                    className="inline-flex h-10 items-center gap-1 rounded-lg bg-[#80ad95] px-3 text-[13px] font-bold text-[#0c1d14] hover:bg-[#6d9b83]"
                   >
-                    <Plus className="h-4 w-4" />
+                    <Plus className="h-4 w-4 stroke-[2.5]" />
                     <span>Add</span>
                   </button>
                 </form>
               </section>
 
-              <section className="border-t border-slate-200 pt-5 dark:border-[#334155]">
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-[#f8fafc]">
+              <section className="border-t border-[#d1dad5] pt-4 dark:border-[#334155]">
+                <h3 className="text-[15px] font-bold text-[#111a16] dark:text-[#f8fafc]">
                   Trades & Bubble Colors
                 </h3>
-                <p className="mt-0.5 text-xs text-slate-500 dark:text-[#94a3b8]">
+                <p className="mt-0.5 text-[13px] text-[#42524a] dark:text-[#94a3b8]">
                   Tap any color swatch to adjust trade bubble contrast on the 14-Day schedule.
                 </p>
 
-                <div className="mt-2.5 space-y-2">
+                <div className="mt-2 space-y-2">
                   {trades.map((trade) => (
                     <TradeEditorRow
                       key={trade.id}
@@ -559,28 +559,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 <form
                   onSubmit={handleAddTrade}
-                  className="mt-3 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-[#334155] dark:bg-[#0f172a]"
+                  className="mt-2.5 space-y-2 rounded-lg border border-[#d1dad5] bg-[#f2f5f3] p-2.5 dark:border-[#334155] dark:bg-[#0f172a]"
                 >
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5">
                     <input
                       type="color"
                       aria-label="New trade color"
                       value={newTradeColor}
                       onChange={(e) => setNewTradeColor(e.target.value)}
-                      className="h-10 w-10 shrink-0 cursor-pointer rounded-lg border border-slate-300 bg-transparent p-0.5 dark:border-[#334155]"
+                      className="h-10 w-10 shrink-0 cursor-pointer rounded-lg border border-[#d1dad5] bg-transparent p-0.5 dark:border-[#334155]"
                     />
                     <input
                       type="text"
                       value={newTradeName}
                       onChange={(e) => setNewTradeName(e.target.value)}
                       placeholder="New trade or subcontractor..."
-                      className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900 focus:border-[#36784a] focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#f8fafc]"
+                      className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-[#d1dad5] bg-white px-2.5 text-[14px] text-[#111a16] focus:border-[#80ad95] focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#f8fafc]"
                     />
                     <button
                       type="submit"
-                      className="inline-flex h-10 items-center gap-1 rounded-lg bg-[#36784a] px-3 text-xs font-semibold text-white hover:bg-[#2c633d]"
+                      className="inline-flex h-10 items-center gap-1 rounded-lg bg-[#80ad95] px-3 text-[13px] font-bold text-[#0c1d14] hover:bg-[#6d9b83]"
                     >
-                      <Plus className="h-4 w-4" />
+                      <Plus className="h-4 w-4 stroke-[2.5]" />
                       <span>Add</span>
                     </button>
                   </div>
@@ -594,7 +594,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         aria-label={`Pick color ${hex}`}
                         className={`h-6 w-6 rounded-full transition-transform ${
                           newTradeColor === hex
-                            ? 'scale-110 ring-2 ring-[#36784a] ring-offset-2 dark:ring-offset-[#0f172a]'
+                            ? 'scale-110 ring-2 ring-[#80ad95] ring-offset-2 dark:ring-offset-[#0f172a]'
                             : 'hover:scale-105'
                         }`}
                       />
@@ -606,125 +606,127 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           )}
 
           {section === 'archive' && (
-            <div className="space-y-5">
+            <div className="space-y-4">
               {totalDoneCount === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-200 px-4 py-10 text-center dark:border-[#334155]">
-                  <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                <div className="rounded-lg border border-dashed border-[#d1dad5] px-4 py-10 text-center dark:border-[#334155]">
+                  <p className="text-[15px] font-semibold text-[#111a16] dark:text-slate-200">
                     Done Archive is empty
                   </p>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-[#94a3b8]">
+                  <p className="mt-1 text-[13px] text-[#42524a] dark:text-[#94a3b8]">
                     Completed schedule items and tasks appear here and can be reopened anytime.
                   </p>
                 </div>
               ) : (
                 <>
                   {doneScheduleItems.length > 0 && (
-                    <section className="space-y-2">
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-[#94a3b8]">
+                    <section className="space-y-1.5">
+                      <h3 className="text-[12px] font-bold uppercase tracking-wider text-[#42524a] dark:text-[#94a3b8]">
                         Completed Schedule Items ({doneScheduleItems.length})
                       </h3>
-                      {doneScheduleItems.map((sched) => {
-                        const proj = projectMap.get(sched.project_id);
-                        const trade = tradeMap.get(sched.trade_id);
-                        return (
-                          <div
-                            key={sched.id}
-                            className="rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-[#334155] dark:bg-[#0f172a]"
-                          >
-                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-[#94a3b8]">
-                              <span
-                                className="h-2 w-2 rounded-full"
-                                style={{ backgroundColor: trade?.color ?? '#475569' }}
-                              />
-                              <span className="font-medium">{trade?.name ?? 'Trade'}</span>
-                              <span className="font-mono-tabular rounded bg-slate-200 px-1 py-0.5 font-semibold text-slate-700 dark:bg-[#1e293b] dark:text-slate-200">
-                                {proj?.short_code ?? '—'}
-                              </span>
-                              <span className="font-mono-tabular">
-                                {formatDurationLabel(sched.duration_days)}
-                              </span>
-                              {sched.start_date && (
-                                <span className="font-mono-tabular">
-                                  · {formatShortDate(sched.start_date)}
-                                </span>
-                              )}
+                      <div className="divide-y divide-[#d1dad5] overflow-hidden rounded-lg border border-[#d1dad5] bg-[#f2f5f3] dark:divide-[#334155] dark:border-[#334155] dark:bg-[#0f172a]">
+                        {doneScheduleItems.map((sched) => {
+                          const proj = projectMap.get(sched.project_id);
+                          const trade = tradeMap.get(sched.trade_id);
+                          return (
+                            <div key={sched.id} className="px-2.5 py-2">
+                              <p className="text-[15px] font-semibold text-[#42524a] line-through dark:text-slate-300">
+                                {sched.title}
+                              </p>
+                              <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-[#42524a] dark:text-[#94a3b8]">
+                                  <span
+                                    className="h-2 w-2 rounded-full"
+                                    style={{ backgroundColor: trade?.color ?? '#475569' }}
+                                  />
+                                  <span>{trade?.name ?? 'Trade'}</span>
+                                  <span className="font-mono-tabular rounded bg-white px-1.5 py-0.5 font-bold text-[#111a16] dark:bg-[#1e293b] dark:text-slate-200">
+                                    {proj?.short_code ?? '—'}
+                                  </span>
+                                  <span className="font-mono-tabular">
+                                    {formatDurationLabel(sched.duration_days)}
+                                  </span>
+                                  {sched.start_date && (
+                                    <span className="font-mono-tabular">
+                                      · {formatShortDate(sched.start_date)}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => reopenScheduleItem(sched.id)}
+                                    className="inline-flex min-h-[32px] items-center gap-1 rounded-md bg-[#80ad95] px-2.5 py-1 text-[12px] font-bold text-[#0c1d14] hover:bg-[#6d9b83]"
+                                  >
+                                    <RotateCcw className="h-3.5 w-3.5" />
+                                    <span>Reopen</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => deleteScheduleItem(sched.id)}
+                                    aria-label={`Delete ${sched.title}`}
+                                    className="flex h-8 w-8 items-center justify-center rounded-md border border-[#d1dad5] bg-white text-[#42524a] hover:border-red-400 hover:text-[#dc2626] dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8]"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              </div>
                             </div>
-                            <p className="mt-1 text-sm font-semibold text-slate-700 line-through opacity-80 dark:text-slate-200">
-                              {sched.title}
-                            </p>
-                            <div className="mt-2.5 flex items-center justify-end gap-2">
-                              <button
-                                type="button"
-                                onClick={() => reopenScheduleItem(sched.id)}
-                                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#36784a] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#2c633d]"
-                              >
-                                <RotateCcw className="h-3.5 w-3.5" />
-                                <span>Reopen Scope</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => deleteScheduleItem(sched.id)}
-                                aria-label={`Delete ${sched.title}`}
-                                className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:border-rose-400 hover:text-rose-500 dark:border-[#334155] dark:text-[#94a3b8]"
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
+                          );
+                        })}
+                      </div>
                     </section>
                   )}
 
                   {doneTasks.length > 0 && (
-                    <section className="space-y-2">
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-[#94a3b8]">
+                    <section className="space-y-1.5">
+                      <h3 className="text-[12px] font-bold uppercase tracking-wider text-[#42524a] dark:text-[#94a3b8]">
                         Completed Tasks ({doneTasks.length})
                       </h3>
-                      {doneTasks.map((task) => {
-                        const proj = projectMap.get(task.project_id);
-                        const parentSched = task.schedule_item_id
-                          ? scheduleMap.get(task.schedule_item_id)
-                          : null;
-                        return (
-                          <div
-                            key={task.id}
-                            className="rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-[#334155] dark:bg-[#0f172a]"
-                          >
-                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-[#94a3b8]">
-                              <span className="font-mono-tabular rounded bg-slate-200 px-1 py-0.5 font-semibold text-slate-700 dark:bg-[#1e293b] dark:text-slate-200">
-                                {proj?.short_code ?? '—'}
-                              </span>
-                              {parentSched && (
-                                <span className="truncate font-medium">
-                                  · {parentSched.title}
-                                </span>
-                              )}
+                      <div className="divide-y divide-[#d1dad5] overflow-hidden rounded-lg border border-[#d1dad5] bg-[#f2f5f3] dark:divide-[#334155] dark:border-[#334155] dark:bg-[#0f172a]">
+                        {doneTasks.map((task) => {
+                          const proj = projectMap.get(task.project_id);
+                          const parentSched = task.schedule_item_id
+                            ? scheduleMap.get(task.schedule_item_id)
+                            : null;
+                          return (
+                            <div key={task.id} className="px-2.5 py-2">
+                              <p className="text-[15px] font-semibold text-[#42524a] line-through dark:text-slate-300">
+                                {task.title}
+                              </p>
+                              <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-[#42524a] dark:text-[#94a3b8]">
+                                  <span className="font-mono-tabular rounded bg-white px-1.5 py-0.5 font-bold text-[#111a16] dark:bg-[#1e293b] dark:text-slate-200">
+                                    {proj?.short_code ?? '—'}
+                                  </span>
+                                  {parentSched && (
+                                    <span className="truncate font-medium">
+                                      · {parentSched.title}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => reopenTask(task.id)}
+                                    className="inline-flex min-h-[32px] items-center gap-1 rounded-md bg-[#80ad95] px-2.5 py-1 text-[12px] font-bold text-[#0c1d14] hover:bg-[#6d9b83]"
+                                  >
+                                    <RotateCcw className="h-3.5 w-3.5" />
+                                    <span>Reopen</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => deleteTask(task.id)}
+                                    aria-label={`Delete ${task.title}`}
+                                    className="flex h-8 w-8 items-center justify-center rounded-md border border-[#d1dad5] bg-white text-[#42524a] hover:border-red-400 hover:text-[#dc2626] dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8]"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              </div>
                             </div>
-                            <p className="mt-1 text-sm font-semibold text-slate-700 line-through opacity-80 dark:text-slate-200">
-                              {task.title}
-                            </p>
-                            <div className="mt-2.5 flex items-center justify-end gap-2">
-                              <button
-                                type="button"
-                                onClick={() => reopenTask(task.id)}
-                                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#36784a] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#2c633d]"
-                              >
-                                <RotateCcw className="h-3.5 w-3.5" />
-                                <span>Reopen Task</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => deleteTask(task.id)}
-                                aria-label={`Delete ${task.title}`}
-                                className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:border-rose-400 hover:text-rose-500 dark:border-[#334155] dark:text-[#94a3b8]"
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
+                          );
+                        })}
+                      </div>
                     </section>
                   )}
                 </>
@@ -763,30 +765,30 @@ const ProjectEditorRow: React.FC<ProjectEditorRowProps> = ({
   }, [name, shortCode]);
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-1.5">
       <input
         type="text"
         value={codeVal}
         maxLength={6}
         onChange={(e) => setCodeVal(e.target.value)}
         aria-label="Project short code"
-        className="font-mono-tabular min-h-[40px] w-20 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold uppercase text-slate-900 focus:border-[#36784a] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
+        className="font-mono-tabular min-h-[40px] w-20 rounded-lg border border-[#d1dad5] bg-[#f2f5f3] px-2.5 text-[13px] font-bold uppercase text-[#111a16] focus:border-[#80ad95] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
       />
       <input
         type="text"
         value={nameVal}
         onChange={(e) => setNameVal(e.target.value)}
         aria-label="Project name"
-        className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-medium text-slate-900 focus:border-[#36784a] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
+        className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-[#d1dad5] bg-[#f2f5f3] px-2.5 text-[14px] font-medium text-[#111a16] focus:border-[#80ad95] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
       />
       {dirty && (
         <button
           type="button"
           onClick={() => onSave(nameVal, codeVal)}
           aria-label="Save project"
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#36784a] text-white hover:bg-[#2c633d]"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#80ad95] text-[#0c1d14] hover:bg-[#6d9b83]"
         >
-          <Check className="h-4 w-4" />
+          <Check className="h-4 w-4 stroke-[2.5]" />
         </button>
       )}
       {canDelete && (
@@ -794,7 +796,7 @@ const ProjectEditorRow: React.FC<ProjectEditorRowProps> = ({
           type="button"
           onClick={onDelete}
           aria-label={`Delete project ${name}`}
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-400 hover:border-rose-400 hover:text-rose-500 dark:border-[#334155] dark:text-slate-500"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#d1dad5] text-[#42524a] hover:border-red-400 hover:text-[#dc2626] dark:border-[#334155] dark:text-slate-500"
         >
           <Trash2 className="h-4 w-4" />
         </button>
@@ -829,7 +831,7 @@ const TradeEditorRow: React.FC<TradeEditorRowProps> = ({
   }, [name, color]);
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-1.5">
       <input
         type="color"
         value={colorVal}
@@ -838,18 +840,18 @@ const TradeEditorRow: React.FC<TradeEditorRowProps> = ({
           onSave(nameVal || name, e.target.value);
         }}
         aria-label={`Color for ${name}`}
-        className="h-10 w-10 shrink-0 cursor-pointer rounded-lg border border-slate-200 bg-transparent p-0.5 dark:border-[#334155]"
+        className="h-10 w-10 shrink-0 cursor-pointer rounded-lg border border-[#d1dad5] bg-transparent p-0.5 dark:border-[#334155]"
       />
       <input
         type="text"
         value={nameVal}
         onChange={(e) => setNameVal(e.target.value)}
         aria-label="Trade name"
-        className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-medium text-slate-900 focus:border-[#36784a] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#36784a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
+        className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-[#d1dad5] bg-[#f2f5f3] px-2.5 text-[14px] font-medium text-[#111a16] focus:border-[#80ad95] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
       />
       <span
         style={{ backgroundColor: colorVal }}
-        className="hidden shrink-0 rounded-md px-2 py-1 text-[10px] font-semibold text-white sm:inline-block"
+        className="hidden shrink-0 rounded px-2 py-1 text-[11px] font-bold text-white sm:inline-block"
       >
         Bubble
       </span>
@@ -858,9 +860,9 @@ const TradeEditorRow: React.FC<TradeEditorRowProps> = ({
           type="button"
           onClick={() => onSave(nameVal, colorVal)}
           aria-label="Save trade"
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#36784a] text-white hover:bg-[#2c633d]"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#80ad95] text-[#0c1d14] hover:bg-[#6d9b83]"
         >
-          <Check className="h-4 w-4" />
+          <Check className="h-4 w-4 stroke-[2.5]" />
         </button>
       )}
       {canDelete && (
@@ -868,7 +870,7 @@ const TradeEditorRow: React.FC<TradeEditorRowProps> = ({
           type="button"
           onClick={onDelete}
           aria-label={`Delete trade ${name}`}
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-400 hover:border-rose-400 hover:text-rose-500 dark:border-[#334155] dark:text-slate-500"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#d1dad5] text-[#42524a] hover:border-red-400 hover:text-[#dc2626] dark:border-[#334155] dark:text-slate-500"
         >
           <Trash2 className="h-4 w-4" />
         </button>
