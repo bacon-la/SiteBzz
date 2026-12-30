@@ -3,6 +3,7 @@ import {
   ExternalLink,
   FileText,
   Filter,
+  FolderOpen,
   Link2,
   Pencil,
   Plus,
@@ -15,6 +16,7 @@ import {
   Project,
   ProjectDocument,
   ScheduleItem,
+  ScopeItem,
   Trade,
 } from '../types';
 import { getDisplayHost, sanitizeExternalUrl } from '../utils/url';
@@ -26,10 +28,12 @@ interface DocsTabProps {
   onChangeTradeFilter: (tradeId: string) => void;
   projectMap: Map<string, Project>;
   tradeMap: Map<string, Trade>;
-  scheduleMap: Map<string, ScheduleItem>;
+  scheduleGroupMap: Map<string, ScheduleItem>;
+  scopeMap: Map<string, ScopeItem>;
   onAddDoc: () => void;
   onEditDoc: (doc: ProjectDocument) => void;
-  onOpenLinkedScheduleItem: (item: ScheduleItem) => void;
+  onOpenLinkedScheduleGroup: (group: ScheduleItem) => void;
+  onOpenLinkedScopeItem: (scope: ScopeItem) => void;
 }
 
 const QUICK_DOC_TYPES: DocType[] = [
@@ -48,10 +52,12 @@ export const DocsTab: React.FC<DocsTabProps> = ({
   onChangeTradeFilter,
   projectMap,
   tradeMap,
-  scheduleMap,
+  scheduleGroupMap,
+  scopeMap,
   onAddDoc,
   onEditDoc,
-  onOpenLinkedScheduleItem,
+  onOpenLinkedScheduleGroup,
+  onOpenLinkedScopeItem,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [docTypeFilter, setDocTypeFilter] = useState<DocType | 'ALL'>('ALL');
@@ -64,8 +70,11 @@ export const DocsTab: React.FC<DocsTabProps> = ({
         if (!q) return true;
         const proj = projectMap.get(doc.project_id);
         const trade = tradeMap.get(doc.trade_id);
-        const linkedSched = doc.schedule_item_id
-          ? scheduleMap.get(doc.schedule_item_id)
+        const linkedGroup = doc.schedule_item_id
+          ? scheduleGroupMap.get(doc.schedule_item_id)
+          : null;
+        const linkedScope = doc.scope_item_id
+          ? scopeMap.get(doc.scope_item_id)
           : null;
         return (
           doc.title.toLowerCase().includes(q) ||
@@ -75,11 +84,20 @@ export const DocsTab: React.FC<DocsTabProps> = ({
           (proj?.name.toLowerCase().includes(q) ?? false) ||
           (proj?.short_code.toLowerCase().includes(q) ?? false) ||
           (trade?.name.toLowerCase().includes(q) ?? false) ||
-          (linkedSched?.title.toLowerCase().includes(q) ?? false)
+          (linkedGroup?.title.toLowerCase().includes(q) ?? false) ||
+          (linkedScope?.title.toLowerCase().includes(q) ?? false)
         );
       })
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-  }, [documents, docTypeFilter, searchQuery, projectMap, tradeMap, scheduleMap]);
+  }, [
+    documents,
+    docTypeFilter,
+    searchQuery,
+    projectMap,
+    tradeMap,
+    scheduleGroupMap,
+    scopeMap,
+  ]);
 
   return (
     <div className="space-y-2">
@@ -198,8 +216,11 @@ export const DocsTab: React.FC<DocsTabProps> = ({
           {filteredDocs.map((doc) => {
             const project = projectMap.get(doc.project_id);
             const trade = tradeMap.get(doc.trade_id);
-            const linkedSched = doc.schedule_item_id
-              ? scheduleMap.get(doc.schedule_item_id)
+            const linkedGroup = doc.schedule_item_id
+              ? scheduleGroupMap.get(doc.schedule_item_id) ?? null
+              : null;
+            const linkedScope = doc.scope_item_id
+              ? scopeMap.get(doc.scope_item_id) ?? null
               : null;
             const safeUrl = sanitizeExternalUrl(doc.url);
             const hostLabel = safeUrl ? getDisplayHost(safeUrl) : 'Invalid URL';
@@ -251,15 +272,29 @@ export const DocsTab: React.FC<DocsTabProps> = ({
                     )}
                   </a>
 
-                  {linkedSched && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenLinkedScheduleItem(linkedSched)}
-                      className="mt-1 inline-flex max-w-full items-center gap-1 text-left text-[13px] font-medium text-[#2e6c4a] hover:underline dark:text-[#80ad95]"
-                    >
-                      <Link2 className="h-3.5 w-3.5 shrink-0" />
-                      <span className="truncate">Scope: {linkedSched.title}</span>
-                    </button>
+                  {(linkedGroup || linkedScope) && (
+                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                      {linkedGroup && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenLinkedScheduleGroup(linkedGroup)}
+                          className="inline-flex max-w-full items-center gap-1 text-left text-[13px] font-medium text-[#2e6c4a] hover:underline dark:text-[#80ad95]"
+                        >
+                          <FolderOpen className="h-3.5 w-3.5 shrink-0" />
+                          <span className="truncate">Group: {linkedGroup.title}</span>
+                        </button>
+                      )}
+                      {linkedScope && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenLinkedScopeItem(linkedScope)}
+                          className="inline-flex max-w-full items-center gap-1 text-left text-[13px] font-medium text-[#2e6c4a] hover:underline dark:text-[#80ad95]"
+                        >
+                          <Link2 className="h-3.5 w-3.5 shrink-0" />
+                          <span className="truncate">Scope: {linkedScope.title}</span>
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
 

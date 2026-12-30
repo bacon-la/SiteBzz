@@ -5,11 +5,13 @@ import {
   LocationFilter,
   Project,
   ScheduleItem,
+  ScopeItem,
   SortMode,
   TaskItem,
   Trade,
 } from '../types';
 import { getDaysWaiting } from '../utils/dates';
+import { formatScopeTitleWithStatus } from '../utils/dependencies';
 import { sortTasksList } from '../utils/sorting';
 import {
   DueDateLabel,
@@ -22,30 +24,34 @@ interface RadarTabProps {
   radarTasks: TaskItem[];
   locationFilter: LocationFilter;
   sortMode: SortMode;
-  scheduleMap: Map<string, ScheduleItem>;
+  scopeMap: Map<string, ScopeItem>;
+  scheduleGroupMap: Map<string, ScheduleItem>;
   projectMap: Map<string, Project>;
   tradeMap: Map<string, Trade>;
-  onOpenScheduleDrawer: (item: ScheduleItem) => void;
+  onOpenScopeItem: (item: ScopeItem) => void;
+  onOpenScheduleGroup: (group: ScheduleItem) => void;
   onEditTask: (task: TaskItem) => void;
   onAddNew: () => void;
-  onConvertedToSchedule: (newItem: ScheduleItem) => void;
+  onConvertedToScope: (newItem: ScopeItem) => void;
 }
 
 export const RadarTab: React.FC<RadarTabProps> = ({
   radarTasks,
   locationFilter,
   sortMode,
-  scheduleMap,
+  scopeMap,
+  scheduleGroupMap,
   projectMap,
   tradeMap,
-  onOpenScheduleDrawer,
+  onOpenScopeItem,
+  onOpenScheduleGroup,
   onEditTask,
   onAddNew,
-  onConvertedToSchedule,
+  onConvertedToScope,
 }) => {
   const {
     promoteRadarTaskToNext,
-    convertRadarTaskToScheduleItem,
+    convertRadarTaskToScopeItem,
     setTaskLocationTag,
     reorderTaskInTab,
   } = useStore();
@@ -89,10 +95,13 @@ export const RadarTab: React.FC<RadarTabProps> = ({
     <div className="divide-y divide-[#d1dad5] border-y border-[#d1dad5] bg-white sm:rounded-lg sm:border dark:divide-[#334155] dark:border-[#334155] dark:bg-[#1e293b]">
       {sortedRadarTasks.map((task, idx) => {
         const proj = projectMap.get(task.project_id);
-        const parentSched = task.schedule_item_id
-          ? scheduleMap.get(task.schedule_item_id) ?? null
+        const parentScope = task.scope_item_id
+          ? scopeMap.get(task.scope_item_id) ?? null
           : null;
-        const tradeId = parentSched?.trade_id ?? task.trade_id ?? null;
+        const parentGroup = parentScope?.schedule_item_id
+          ? scheduleGroupMap.get(parentScope.schedule_item_id) ?? null
+          : null;
+        const tradeId = parentScope?.trade_id ?? task.trade_id ?? null;
         const trade = tradeId ? tradeMap.get(tradeId) : undefined;
         const ageDays = getDaysWaiting(task.created_at);
 
@@ -100,7 +109,7 @@ export const RadarTab: React.FC<RadarTabProps> = ({
           <div key={task.id} className="px-2.5 py-2">
             <div className="flex items-start gap-1.5">
               {/* Left Edge: Up/Down Reorder Controls */}
-              <div className="flex shrink-0 flex-col gap-0.5 pt-0.5">
+              <div className="flex shrink-0 flex-col gap-0.5 pt-1">
                 <button
                   type="button"
                   disabled={idx === 0}
@@ -123,6 +132,39 @@ export const RadarTab: React.FC<RadarTabProps> = ({
 
               {/* Center Content */}
               <div className="min-w-0 flex-1">
+                {/* Parent Breadcrumb ABOVE Title */}
+                <div className="mb-0.5 flex flex-wrap items-center gap-1 text-[12px] font-semibold leading-tight text-[#42524a] dark:text-[#94a3b8]">
+                  <span className="font-mono-tabular font-bold text-[#111a16] dark:text-slate-200">
+                    [{proj?.short_code ?? '—'}]
+                  </span>
+                  {parentScope && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      {parentGroup && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onOpenScheduleGroup(parentGroup)}
+                            className="max-w-[140px] truncate text-[#42524a] hover:text-[#2e6c4a] hover:underline dark:text-[#94a3b8] dark:hover:text-[#80ad95]"
+                          >
+                            {parentGroup.title}
+                          </button>
+                          <span aria-hidden="true" className="opacity-65">
+                            ›
+                          </span>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onOpenScopeItem(parentScope)}
+                        className="max-w-[200px] truncate text-[#2e6c4a] hover:underline dark:text-[#80ad95]"
+                      >
+                        {formatScopeTitleWithStatus(parentScope)}
+                      </button>
+                    </>
+                  )}
+                </div>
+
                 <button
                   type="button"
                   onClick={() => onEditTask(task)}
@@ -140,9 +182,6 @@ export const RadarTab: React.FC<RadarTabProps> = ({
                     }
                     showEmptyTrigger
                   />
-                  <span className="font-mono-tabular font-bold text-[#111a16] dark:text-slate-200">
-                    {proj?.short_code ?? '—'}
-                  </span>
                   {trade && (
                     <span className="inline-flex items-center gap-1">
                       <span
@@ -151,18 +190,6 @@ export const RadarTab: React.FC<RadarTabProps> = ({
                       />
                       <span>{trade.name}</span>
                     </span>
-                  )}
-                  {parentSched && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <button
-                        type="button"
-                        onClick={() => onOpenScheduleDrawer(parentSched)}
-                        className="max-w-[180px] truncate font-semibold text-[#2e6c4a] hover:underline dark:text-[#80ad95]"
-                      >
-                        {parentSched.title}
-                      </button>
-                    </>
                   )}
                   {task.due_date && (
                     <>
@@ -194,9 +221,9 @@ export const RadarTab: React.FC<RadarTabProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      const created = convertRadarTaskToScheduleItem(task.id);
+                      const created = convertRadarTaskToScopeItem(task.id);
                       if (created) {
-                        onConvertedToSchedule(created);
+                        onConvertedToScope(created);
                       }
                     }}
                     className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-[#d1dad5] bg-[#f2f5f3] px-2.5 text-[12px] font-semibold text-[#111a16] hover:border-[#80ad95] hover:text-[#2e6c4a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-slate-200 dark:hover:text-[#80ad95]"

@@ -3,7 +3,9 @@ import {
   DEFAULT_PROJECTS,
   DEFAULT_TRADES,
   createSampleDocuments,
-  createSampleScheduleItems,
+  createSampleScheduleGroups,
+  createSampleScopeItems,
+  createSampleSubcontractors,
   createSampleTasks,
 } from '../data/defaults';
 import {
@@ -12,15 +14,16 @@ import {
   DocType,
   ExportPayload,
   LocationTag,
-  OwnerType,
   Project,
   ProjectDocument,
   ScheduleItem,
   ScheduleStage,
-  ScheduleStatus,
+  ScopeItem,
+  ScopeStatus,
   SortMode,
   SortPrefs,
   SortTabKey,
+  Subcontractor,
   TaskItem,
   TaskPriority,
   TaskStatus,
@@ -33,14 +36,18 @@ import { sanitizeExternalUrl } from '../utils/url';
 const STORAGE_KEYS = {
   PROJECTS: 'siterun_projects',
   TRADES: 'siterun_trades',
+  SUBCONTRACTORS: 'sitebzz_subcontractors',
   SCHEDULE_ITEMS: 'sitebzz_schedule_items',
+  SCOPE_ITEMS: 'sitebzz_scope_items',
   TASKS: 'sitebzz_tasks',
   DOCUMENTS: 'siterun_documents',
   THEME: 'siterun_theme',
   SORT_PREFS: 'sitebzz_sort_prefs',
   LEGACY_ITEMS: 'siterun_items',
   LEGACY_BACKUP: 'sitebzz_legacy_items_backup',
+  PRE_V8_BACKUP: 'sitebzz_pre_v8_backup',
   INITIALIZED_V2: 'sitebzz_initialized_v2',
+  INITIALIZED_V3: 'sitebzz_initialized_v3',
 } as const;
 
 export interface ToastNotice {
@@ -66,36 +73,89 @@ export type AddTaskInput = Omit<
   location_tag?: LocationTag;
 };
 
+export interface DraftScopeTask {
+  id: string;
+  title: string;
+  waiting_on: boolean;
+  priority: TaskPriority;
+  location_tag: LocationTag;
+  due_date?: string | null;
+  note?: string;
+}
+
+export type AddScheduleGroupInput = {
+  id?: string;
+  project_id: string;
+  title: string;
+  note?: string;
+  is_collapsed?: boolean;
+  silentToast?: boolean;
+};
+
+export type AddScopeItemInput = Omit<
+  ScopeItem,
+  'id' | 'created_at' | 'updated_at' | 'sort_order' | 'subcontractor_id' | 'schedule_item_id'
+> & {
+  id?: string;
+  schedule_item_id?: string | null;
+  subcontractor_id?: string | null;
+  initialTasks?: DraftScopeTask[];
+  silentToast?: boolean;
+};
+
+export interface TopLevelSequenceEntry {
+  id: string;
+  type: 'group' | 'scope';
+}
+
 interface StoreContextValue {
   projects: Project[];
   trades: Trade[];
-  scheduleItems: ScheduleItem[];
-  tasks: TaskItem[];
+  subcontractors: Subcontractor[];
+  scheduleItems: ScheduleItem[]; // Tier 1 broad groups
+  scopeItems: ScopeItem[]; // Tier 2 scheduled/trade work units
+  tasks: TaskItem[]; // Tier 3 mini-tasks
   documents: ProjectDocument[];
   theme: ThemeMode;
   sortPrefs: SortPrefs;
   toast: ToastNotice | null;
   hasLegacyBackup: boolean;
   getLegacyBackupRaw: () => string | null;
+  hasPreV8Backup: boolean;
+  getPreV8BackupRaw: () => string | null;
   dismissToast: () => void;
   setTheme: (mode: ThemeMode) => void;
   setSortPref: (tab: SortTabKey, mode: SortMode) => void;
 
-  // Schedule Item CRUD & workflow
-  addScheduleItem: (
-    data: Omit<ScheduleItem, 'id' | 'created_at' | 'updated_at' | 'sort_order'>
-  ) => ScheduleItem;
-  updateScheduleItem: (
+  // Tier 1: Schedule Group CRUD & workflow
+  addScheduleGroup: (data: AddScheduleGroupInput) => ScheduleItem;
+  updateScheduleGroup: (
     id: string,
     patch: Partial<Omit<ScheduleItem, 'id' | 'created_at'>>
   ) => void;
-  deleteScheduleItem: (id: string) => void;
-  markScheduleItemDone: (id: string) => void;
-  reopenScheduleItem: (id: string) => void;
-  setScheduleItemStartDate: (id: string, date: string | null) => void;
-  reorderScheduleItem: (id: string, direction: 'up' | 'down', visibleIds: string[]) => void;
+  deleteScheduleGroup: (id: string) => void;
+  toggleScheduleGroupCollapsed: (id: string) => void;
+  reorderTopLevelSequence: (
+    entryId: string,
+    entryType: 'group' | 'scope',
+    direction: 'up' | 'down',
+    visibleEntries: TopLevelSequenceEntry[]
+  ) => void;
 
-  // Task CRUD & queue workflow
+  // Tier 2: Scope Item CRUD & workflow
+  addScopeItem: (data: AddScopeItemInput) => ScopeItem;
+  updateScopeItem: (
+    id: string,
+    patch: Partial<Omit<ScopeItem, 'id' | 'created_at'>>
+  ) => void;
+  deleteScopeItem: (id: string) => void;
+  markScopeItemDone: (id: string) => void;
+  reopenScopeItem: (id: string) => void;
+  setScopeItemStartDate: (id: string, date: string | null) => void;
+  assignScopeToGroup: (scopeId: string, scheduleItemId: string | null) => void;
+  reorderScopeItem: (id: string, direction: 'up' | 'down', visibleIds: string[]) => void;
+
+  // Tier 3: Task CRUD & queue workflow
   addTask: (data: AddTaskInput) => TaskItem;
   updateTask: (id: string, patch: Partial<Omit<TaskItem, 'id' | 'created_at'>>) => void;
   deleteTask: (id: string) => void;
@@ -105,7 +165,7 @@ interface StoreContextValue {
   setTaskLocationTag: (id: string, locationTag: LocationTag) => void;
   snoozeTask: (id: string, followUpDate: string | null, noteAppend?: string) => void;
   promoteRadarTaskToNext: (id: string) => void;
-  convertRadarTaskToScheduleItem: (id: string) => ScheduleItem | null;
+  convertRadarTaskToScopeItem: (id: string) => ScopeItem | null;
   reorderChildTask: (taskId: string, direction: 'up' | 'down', siblingIds: string[]) => void;
   promoteTaskToFront: (taskId: string) => void;
   reorderTaskInTab: (
@@ -124,7 +184,8 @@ interface StoreContextValue {
     patch: Partial<Omit<ProjectDocument, 'id'>>
   ) => boolean;
   deleteDocument: (id: string) => void;
-  linkDocumentToScheduleItem: (docId: string, scheduleItemId: string | null) => void;
+  linkDocumentToScopeItem: (docId: string, scopeItemId: string | null) => void;
+  linkDocumentToScheduleGroup: (docId: string, scheduleItemId: string | null) => void;
 
   // Project CRUD
   addProject: (name: string, shortCode: string) => void;
@@ -132,9 +193,19 @@ interface StoreContextValue {
   deleteProject: (id: string) => { ok: boolean; error?: string };
 
   // Trade CRUD
-  addTrade: (name: string, color: string) => void;
-  updateTrade: (id: string, name: string, color: string) => void;
+  addTrade: (name: string, color: string, isSelfPerformed?: boolean) => Trade | null;
+  updateTrade: (
+    id: string,
+    name: string,
+    color: string,
+    isSelfPerformed?: boolean
+  ) => void;
   deleteTrade: (id: string) => { ok: boolean; error?: string };
+
+  // Subcontractor CRUD
+  addSubcontractor: (data: Omit<Subcontractor, 'id'>) => Subcontractor | null;
+  updateSubcontractor: (id: string, patch: Partial<Omit<Subcontractor, 'id'>>) => void;
+  deleteSubcontractor: (id: string) => void;
 
   // Backup / Reset
   exportJson: () => ExportPayload;
@@ -201,6 +272,12 @@ function normalizeLocationTag(val: unknown): LocationTag {
   return null;
 }
 
+function isDefaultSelfPerformedTrade(id: string, name: string): boolean {
+  if (id === 'trade_site') return true;
+  const lower = name.trim().toLowerCase();
+  return lower === 'site/gc' || lower === 'site / gc' || lower === 'gc';
+}
+
 function normalizeProjects(raw: unknown[] | null): Project[] {
   if (!Array.isArray(raw)) return DEFAULT_PROJECTS;
   const cleaned: Project[] = [];
@@ -234,19 +311,61 @@ function normalizeTrades(raw: unknown[] | null): Trade[] {
       typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : `Trade ${idx + 1}`;
     const color =
       typeof obj.color === 'string' && obj.color.trim() ? obj.color.trim() : '#475569';
-    cleaned.push({ id, name, color });
+    const isSelfPerformed =
+      typeof obj.is_self_performed === 'boolean'
+        ? obj.is_self_performed
+        : isDefaultSelfPerformedTrade(id, name);
+    cleaned.push({ id, name, color, is_self_performed: isSelfPerformed });
   }
   return cleaned.length > 0 ? cleaned : DEFAULT_TRADES;
 }
 
-function normalizeScheduleItems(
+function normalizeSubcontractors(
   raw: unknown[] | null,
-  projects: Project[],
   trades: Trade[]
+): Subcontractor[] {
+  if (!Array.isArray(raw)) return [];
+  const validTradeIds = new Set(trades.map((t) => t.id));
+  const fallbackTradeId = trades[0]?.id ?? DEFAULT_TRADES[0].id;
+  const cleaned: Subcontractor[] = [];
+
+  for (let idx = 0; idx < raw.length; idx++) {
+    const entry = raw[idx];
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+    const name = typeof obj.name === 'string' ? obj.name.trim() : '';
+    if (!name) continue;
+    const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id : generateId('sub');
+    const rawTradeId = typeof obj.trade_id === 'string' ? obj.trade_id.trim() : '';
+    const tradeId = validTradeIds.has(rawTradeId) ? rawTradeId : fallbackTradeId;
+    const contactName =
+      typeof obj.contact_name === 'string' && obj.contact_name.trim()
+        ? obj.contact_name.trim()
+        : undefined;
+    const phone =
+      typeof obj.phone === 'string' && obj.phone.trim() ? obj.phone.trim() : undefined;
+    const note =
+      typeof obj.note === 'string' && obj.note.trim() ? obj.note.trim() : undefined;
+
+    cleaned.push({
+      id,
+      trade_id: tradeId,
+      name,
+      ...(contactName ? { contact_name: contactName } : {}),
+      ...(phone ? { phone } : {}),
+      ...(note ? { note } : {}),
+    });
+  }
+  return cleaned;
+}
+
+function normalizeScheduleGroups(
+  raw: unknown[] | null,
+  projects: Project[]
 ): ScheduleItem[] {
   if (!Array.isArray(raw)) return [];
   const fallbackProjectId = projects[0]?.id ?? DEFAULT_PROJECTS[0].id;
-  const fallbackTradeId = trades[0]?.id ?? DEFAULT_TRADES[0].id;
+  const validProjectIds = new Set(projects.map((p) => p.id));
   const nowIso = new Date().toISOString();
 
   const cleaned: ScheduleItem[] = [];
@@ -254,14 +373,75 @@ function normalizeScheduleItems(
     const entry = raw[idx];
     if (!entry || typeof entry !== 'object') continue;
     const obj = entry as Record<string, unknown>;
-    const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id : generateId('sched');
+    const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id : generateId('grp');
+    const rawProjId =
+      typeof obj.project_id === 'string' && obj.project_id.trim() ? obj.project_id : '';
+    const projectId = validProjectIds.has(rawProjId) ? rawProjId : fallbackProjectId;
+    cleaned.push({
+      id,
+      project_id: projectId,
+      title:
+        typeof obj.title === 'string' && obj.title.trim()
+          ? obj.title.trim()
+          : 'Untitled Group',
+      sort_order:
+        typeof obj.sort_order === 'number' && Number.isFinite(obj.sort_order)
+          ? obj.sort_order
+          : idx + 1,
+      is_collapsed: Boolean(obj.is_collapsed),
+      note: typeof obj.note === 'string' ? obj.note : '',
+      created_at:
+        typeof obj.created_at === 'string' && obj.created_at ? obj.created_at : nowIso,
+      updated_at:
+        typeof obj.updated_at === 'string' && obj.updated_at ? obj.updated_at : nowIso,
+    });
+  }
+  return cleaned;
+}
+
+function normalizeScopeItems(
+  raw: unknown[] | null,
+  projects: Project[],
+  trades: Trade[],
+  validGroupIds: Set<string>,
+  validSubcontractorIds?: Set<string>
+): ScopeItem[] {
+  if (!Array.isArray(raw)) return [];
+  const fallbackProjectId = projects[0]?.id ?? DEFAULT_PROJECTS[0].id;
+  const fallbackTradeId = trades[0]?.id ?? DEFAULT_TRADES[0].id;
+  const nowIso = new Date().toISOString();
+
+  const cleaned: ScopeItem[] = [];
+  for (let idx = 0; idx < raw.length; idx++) {
+    const entry = raw[idx];
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+    const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id : generateId('scope');
+    const rawGroupId =
+      typeof obj.schedule_item_id === 'string' && obj.schedule_item_id.trim()
+        ? obj.schedule_item_id.trim()
+        : null;
+    const scheduleItemId =
+      rawGroupId && validGroupIds.has(rawGroupId) ? rawGroupId : null;
     const rawDate =
       typeof obj.start_date === 'string' && DATE_PATTERN.test(obj.start_date)
         ? obj.start_date
         : null;
     const stage: ScheduleStage = rawDate ? 'scheduled' : 'planned';
-    const ownerType: OwnerType = obj.owner_type === 'me' ? 'me' : 'sub';
-    const status: ScheduleStatus = obj.status === 'done' ? 'done' : 'open';
+    const status: ScopeStatus =
+      obj.status === 'done'
+        ? 'done'
+        : obj.status === 'in_progress'
+        ? 'in_progress'
+        : 'open';
+    const rawSubId =
+      typeof obj.subcontractor_id === 'string' && obj.subcontractor_id.trim()
+        ? obj.subcontractor_id.trim()
+        : null;
+    const subcontractorId =
+      rawSubId && (!validSubcontractorIds || validSubcontractorIds.has(rawSubId))
+        ? rawSubId
+        : null;
     const dependsOn = Array.isArray(obj.depends_on)
       ? obj.depends_on.filter((dep): dep is string => typeof dep === 'string' && dep !== id)
       : [];
@@ -272,15 +452,16 @@ function normalizeScheduleItems(
         typeof obj.project_id === 'string' && obj.project_id.trim()
           ? obj.project_id
           : fallbackProjectId,
+      schedule_item_id: scheduleItemId,
       trade_id:
         typeof obj.trade_id === 'string' && obj.trade_id.trim()
           ? obj.trade_id
           : fallbackTradeId,
+      subcontractor_id: subcontractorId,
       title:
         typeof obj.title === 'string' && obj.title.trim()
           ? obj.title.trim()
           : 'Untitled Scope',
-      owner_type: ownerType,
       duration_days: normalizeDuration(obj.duration_days),
       sort_order:
         typeof obj.sort_order === 'number' && Number.isFinite(obj.sort_order)
@@ -308,7 +489,8 @@ function normalizeScheduleItems(
 function normalizeTasks(
   raw: unknown[] | null,
   projects: Project[],
-  validScheduleIds: Set<string>
+  validScopeIds: Set<string>,
+  migrateScheduleIdToScopeId = false
 ): TaskItem[] {
   if (!Array.isArray(raw)) return [];
   const fallbackProjectId = projects[0]?.id ?? DEFAULT_PROJECTS[0].id;
@@ -320,12 +502,16 @@ function normalizeTasks(
     if (!entry || typeof entry !== 'object') continue;
     const obj = entry as Record<string, unknown>;
     const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id : generateId('task');
-    const rawScheduleId =
-      typeof obj.schedule_item_id === 'string' && obj.schedule_item_id.trim()
-        ? obj.schedule_item_id
+    const rawScopeId =
+      typeof obj.scope_item_id === 'string' && obj.scope_item_id.trim()
+        ? obj.scope_item_id.trim()
+        : migrateScheduleIdToScopeId &&
+          typeof obj.schedule_item_id === 'string' &&
+          obj.schedule_item_id.trim()
+        ? obj.schedule_item_id.trim()
         : null;
-    const scheduleItemId =
-      rawScheduleId && validScheduleIds.has(rawScheduleId) ? rawScheduleId : null;
+    const scopeItemId =
+      rawScopeId && validScopeIds.has(rawScopeId) ? rawScopeId : null;
     const status: TaskStatus =
       obj.status === 'radar' ? 'radar' : obj.status === 'done' ? 'done' : 'open';
     const followUpDate =
@@ -351,7 +537,7 @@ function normalizeTasks(
         typeof obj.project_id === 'string' && obj.project_id.trim()
           ? obj.project_id
           : fallbackProjectId,
-      schedule_item_id: scheduleItemId,
+      scope_item_id: scopeItemId,
       trade_id:
         typeof obj.trade_id === 'string' && obj.trade_id.trim() ? obj.trade_id : null,
       title:
@@ -380,8 +566,10 @@ function normalizeDocuments(
   raw: unknown[] | null,
   projects: Project[],
   trades: Trade[],
-  validScheduleIds: Set<string>,
-  taskMap: Map<string, TaskItem>
+  validGroupIds: Set<string>,
+  validScopeIds: Set<string>,
+  taskMap: Map<string, TaskItem>,
+  migrateOldScheduleIdToScopeId = false
 ): ProjectDocument[] {
   if (!Array.isArray(raw)) return [];
   const fallbackProjectId = projects[0]?.id ?? DEFAULT_PROJECTS[0].id;
@@ -399,21 +587,47 @@ function normalizeDocuments(
       ? (obj.doc_type as DocType)
       : 'Other';
 
-    let scheduleItemId: string | null =
-      typeof obj.schedule_item_id === 'string' && validScheduleIds.has(obj.schedule_item_id)
-        ? obj.schedule_item_id
-        : null;
+    let scheduleItemId: string | null = null;
+    let scopeItemId: string | null = null;
+
+    if (migrateOldScheduleIdToScopeId) {
+      const oldSchedRef =
+        typeof obj.schedule_item_id === 'string' && obj.schedule_item_id.trim()
+          ? obj.schedule_item_id.trim()
+          : null;
+      if (oldSchedRef && validScopeIds.has(oldSchedRef)) {
+        scopeItemId = oldSchedRef;
+      }
+      scheduleItemId = null;
+    } else {
+      scheduleItemId =
+        typeof obj.schedule_item_id === 'string' && validGroupIds.has(obj.schedule_item_id)
+          ? obj.schedule_item_id
+          : null;
+      scopeItemId =
+        typeof obj.scope_item_id === 'string' && validScopeIds.has(obj.scope_item_id)
+          ? obj.scope_item_id
+          : null;
+    }
+
     let taskId: string | null =
       typeof obj.task_id === 'string' && taskMap.has(obj.task_id) ? obj.task_id : null;
 
-    if (!scheduleItemId && !taskId && typeof obj.item_id === 'string' && obj.item_id.trim()) {
-      if (validScheduleIds.has(obj.item_id)) {
-        scheduleItemId = obj.item_id;
+    // Legacy v1 item_id fallback
+    if (
+      !scheduleItemId &&
+      !scopeItemId &&
+      !taskId &&
+      typeof obj.item_id === 'string' &&
+      obj.item_id.trim()
+    ) {
+      if (validScopeIds.has(obj.item_id)) {
+        scopeItemId = obj.item_id;
       } else if (taskMap.has(obj.item_id)) {
         taskId = obj.item_id;
         const linkedTask = taskMap.get(obj.item_id);
-        if (linkedTask?.schedule_item_id && validScheduleIds.has(linkedTask.schedule_item_id)) {
-          scheduleItemId = linkedTask.schedule_item_id;
+        if (linkedTask?.scope_item_id && validScopeIds.has(linkedTask.scope_item_id)) {
+          scopeItemId = linkedTask.scope_item_id;
         }
       }
     }
@@ -429,6 +643,7 @@ function normalizeDocuments(
           ? obj.trade_id
           : fallbackTradeId,
       schedule_item_id: scheduleItemId,
+      scope_item_id: scopeItemId,
       task_id: taskId,
       title:
         typeof obj.title === 'string' && obj.title.trim()
@@ -444,13 +659,89 @@ function normalizeDocuments(
   return cleaned;
 }
 
-function migrateLegacyItemsPayload(
+/**
+ * Detects whether a raw `schedule_items` array is in the old 2-table format
+ * (where schedule_items had `trade_id` or `stage` fields).
+ */
+function looksLikeOldTwoTableScheduleArray(arr: unknown[] | null): boolean {
+  if (!Array.isArray(arr) || arr.length === 0) return false;
+  return arr.some(
+    (entry) =>
+      entry &&
+      typeof entry === 'object' &&
+      ('trade_id' in (entry as Record<string, unknown>) ||
+        'stage' in (entry as Record<string, unknown>) ||
+        'owner_type' in (entry as Record<string, unknown>))
+  );
+}
+
+/**
+ * Migrates old 2-table payload (`schedule_items` + `tasks`) into 3-tier format
+ * (`schedule_items: []` + `scope_items` + `tasks` + `documents`).
+ */
+function migrateTwoTablePayloadToThreeTier(
+  rawOldScheduleItems: unknown[],
+  rawTasks: unknown[] | null,
+  rawDocuments: unknown[] | null,
+  projects: Project[],
+  trades: Trade[],
+  subcontractors: Subcontractor[]
+): {
+  scheduleItems: ScheduleItem[];
+  scopeItems: ScopeItem[];
+  tasks: TaskItem[];
+  documents: ProjectDocument[];
+} {
+  const validSubIds = new Set(subcontractors.map((s) => s.id));
+  const emptyGroupIds = new Set<string>();
+
+  // Move old schedule_items into scope_items preserving exact IDs & depends_on, dropping owner_type
+  const scopeItems = normalizeScopeItems(
+    rawOldScheduleItems.map((entry) => {
+      if (!entry || typeof entry !== 'object') return entry;
+      const obj = { ...(entry as Record<string, unknown>) };
+      delete obj.owner_type;
+      obj.schedule_item_id = null;
+      return obj;
+    }),
+    projects,
+    trades,
+    emptyGroupIds,
+    validSubIds
+  );
+
+  const scopeIdSet = new Set(scopeItems.map((s) => s.id));
+  const tasks = normalizeTasks(rawTasks, projects, scopeIdSet, true);
+  const taskMap = new Map(tasks.map((t) => [t.id, t]));
+  const documents = normalizeDocuments(
+    rawDocuments,
+    projects,
+    trades,
+    emptyGroupIds,
+    scopeIdSet,
+    taskMap,
+    true
+  );
+
+  return {
+    scheduleItems: [],
+    scopeItems,
+    tasks,
+    documents,
+  };
+}
+
+/**
+ * Migrates legacy v1 flat `siterun_items` payload directly into 3-tier format.
+ */
+function migrateLegacyV1ItemsPayload(
   rawLegacyItems: unknown[],
   projects: Project[],
   trades: Trade[],
   rawDocuments: unknown[] | null
 ): {
   scheduleItems: ScheduleItem[];
+  scopeItems: ScopeItem[];
   tasks: TaskItem[];
   documents: ProjectDocument[];
 } {
@@ -522,33 +813,33 @@ function migrateLegacyItemsPayload(
     });
   }
 
-  const scheduleSource = parsed.filter((p) => p.stage === 'planned' || p.stage === 'scheduled');
+  const scopeSource = parsed.filter((p) => p.stage === 'planned' || p.stage === 'scheduled');
   const taskSource = parsed.filter((p) => p.stage !== 'planned' && p.stage !== 'scheduled');
 
-  const scheduleIdSet = new Set(scheduleSource.map((s) => s.id));
-
+  const scopeIdSet = new Set(scopeSource.map((s) => s.id));
   const taskParentFromDep = new Map<string, string>();
-  for (const sched of scheduleSource) {
-    for (const depId of sched.depends_on) {
-      if (!scheduleIdSet.has(depId) && !taskParentFromDep.has(depId)) {
-        taskParentFromDep.set(depId, sched.id);
+  for (const sc of scopeSource) {
+    for (const depId of sc.depends_on) {
+      if (!scopeIdSet.has(depId) && !taskParentFromDep.has(depId)) {
+        taskParentFromDep.set(depId, sc.id);
       }
     }
   }
 
-  const scheduleItems: ScheduleItem[] = scheduleSource.map((old) => {
+  const scopeItems: ScopeItem[] = scopeSource.map((old) => {
     const startDate = old.scheduled_date;
     return {
       id: old.id,
       project_id: old.project_id,
+      schedule_item_id: null,
       trade_id: old.trade_id,
+      subcontractor_id: null,
       title: old.title,
-      owner_type: 'sub',
       duration_days: 1,
       sort_order: old.sort_order,
       stage: startDate ? 'scheduled' : 'planned',
       start_date: startDate,
-      depends_on: old.depends_on.filter((depId) => scheduleIdSet.has(depId)),
+      depends_on: old.depends_on.filter((depId) => scopeIdSet.has(depId)),
       status: old.status === 'Done' ? 'done' : 'open',
       note: old.note,
       created_at: old.created_at,
@@ -563,7 +854,7 @@ function migrateLegacyItemsPayload(
     return {
       id: old.id,
       project_id: old.project_id,
-      schedule_item_id: taskParentFromDep.get(old.id) ?? null,
+      scope_item_id: taskParentFromDep.get(old.id) ?? null,
       trade_id: old.trade_id,
       title: old.title,
       sort_order: old.sort_order,
@@ -585,24 +876,28 @@ function migrateLegacyItemsPayload(
     rawDocuments,
     projects,
     trades,
-    scheduleIdSet,
-    taskMap
+    new Set(),
+    scopeIdSet,
+    taskMap,
+    true
   );
 
-  return { scheduleItems, tasks, documents };
+  return { scheduleItems: [], scopeItems, tasks, documents };
 }
 
 function readInitialState(): {
   projects: Project[];
   trades: Trade[];
+  subcontractors: Subcontractor[];
   scheduleItems: ScheduleItem[];
+  scopeItems: ScopeItem[];
   tasks: TaskItem[];
   documents: ProjectDocument[];
   theme: ThemeMode;
   sortPrefs: SortPrefs;
   hasLegacyBackup: boolean;
+  hasPreV8Backup: boolean;
 } {
-  // Default to Light mode; respect saved 'dark' or 'light' preference
   let theme: ThemeMode = 'light';
   try {
     const savedTheme = localStorage.getItem(STORAGE_KEYS.THEME);
@@ -616,31 +911,111 @@ function readInitialState(): {
   const sortPrefs = readStoredSortPrefs();
 
   let initializedV2 = false;
+  let initializedV3 = false;
   let hasScheduleKey = false;
+  let hasScopeKey = false;
   let rawLegacyItemsString: string | null = null;
   let hasLegacyBackup = false;
+  let hasPreV8Backup = false;
 
   try {
     initializedV2 = localStorage.getItem(STORAGE_KEYS.INITIALIZED_V2) === 'true';
+    initializedV3 = localStorage.getItem(STORAGE_KEYS.INITIALIZED_V3) === 'true';
     hasScheduleKey = localStorage.getItem(STORAGE_KEYS.SCHEDULE_ITEMS) !== null;
+    hasScopeKey = localStorage.getItem(STORAGE_KEYS.SCOPE_ITEMS) !== null;
     rawLegacyItemsString = localStorage.getItem(STORAGE_KEYS.LEGACY_ITEMS);
     hasLegacyBackup = localStorage.getItem(STORAGE_KEYS.LEGACY_BACKUP) !== null;
+    hasPreV8Backup = localStorage.getItem(STORAGE_KEYS.PRE_V8_BACKUP) !== null;
   } catch {
-    initializedV2 = false;
-    hasScheduleKey = false;
-    rawLegacyItemsString = null;
-    hasLegacyBackup = false;
+    // ignore
   }
 
   const storedProjects = readStoredArray<unknown>(STORAGE_KEYS.PROJECTS);
   const storedTrades = readStoredArray<unknown>(STORAGE_KEYS.TRADES);
+  const storedSubcontractors = readStoredArray<unknown>(STORAGE_KEYS.SUBCONTRACTORS);
+  const storedSchedule = readStoredArray<unknown>(STORAGE_KEYS.SCHEDULE_ITEMS);
+  const storedScopes = readStoredArray<unknown>(STORAGE_KEYS.SCOPE_ITEMS);
+  const storedTasks = readStoredArray<unknown>(STORAGE_KEYS.TASKS);
   const storedDocuments = readStoredArray<unknown>(STORAGE_KEYS.DOCUMENTS);
 
   const projects = normalizeProjects(storedProjects);
   const trades = normalizeTrades(storedTrades);
 
-  // Case 1: Safe one-time migration from legacy `siterun_items`
-  if (!hasScheduleKey && rawLegacyItemsString) {
+  // =========================================================================
+  // CASE 1: Safe one-time migration from 2-table format -> 3-tier format
+  // Detect when localStorage has `schedule_items` containing old objects with
+  // `trade_id`/`stage` (or an existing v2 workspace) and NO `scope_items` key yet.
+  // =========================================================================
+  const isTwoTableMigration =
+    !hasScopeKey &&
+    (looksLikeOldTwoTableScheduleArray(storedSchedule) || (initializedV2 && hasScheduleKey));
+
+  if (isTwoTableMigration) {
+    // 1. Copy raw pre-migration data untouched into `sitebzz_pre_v8_backup`
+    try {
+      if (!hasPreV8Backup) {
+        const preV8Snapshot = {
+          backed_up_at: new Date().toISOString(),
+          projects: storedProjects ?? projects,
+          trades: storedTrades ?? trades,
+          subcontractors: storedSubcontractors ?? [],
+          schedule_items: storedSchedule ?? [],
+          tasks: storedTasks ?? [],
+          documents: storedDocuments ?? [],
+        };
+        localStorage.setItem(STORAGE_KEYS.PRE_V8_BACKUP, JSON.stringify(preV8Snapshot));
+      }
+      hasPreV8Backup = true;
+    } catch {
+      // ignore quota errors
+    }
+
+    const subcontractors = normalizeSubcontractors(storedSubcontractors, trades);
+    const migrated = migrateTwoTablePayloadToThreeTier(
+      storedSchedule ?? [],
+      storedTasks,
+      storedDocuments,
+      projects,
+      trades,
+      subcontractors
+    );
+
+    try {
+      localStorage.setItem(STORAGE_KEYS.PROJECTS, JSON.stringify(projects));
+      localStorage.setItem(STORAGE_KEYS.TRADES, JSON.stringify(trades));
+      localStorage.setItem(STORAGE_KEYS.SUBCONTRACTORS, JSON.stringify(subcontractors));
+      localStorage.setItem(
+        STORAGE_KEYS.SCHEDULE_ITEMS,
+        JSON.stringify(migrated.scheduleItems)
+      );
+      localStorage.setItem(STORAGE_KEYS.SCOPE_ITEMS, JSON.stringify(migrated.scopeItems));
+      localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(migrated.tasks));
+      localStorage.setItem(STORAGE_KEYS.DOCUMENTS, JSON.stringify(migrated.documents));
+      localStorage.setItem(STORAGE_KEYS.INITIALIZED_V2, 'true');
+      localStorage.setItem(STORAGE_KEYS.INITIALIZED_V3, 'true');
+    } catch {
+      // ignore quota errors
+    }
+
+    return {
+      projects,
+      trades,
+      subcontractors,
+      scheduleItems: migrated.scheduleItems,
+      scopeItems: migrated.scopeItems,
+      tasks: migrated.tasks,
+      documents: migrated.documents,
+      theme,
+      sortPrefs,
+      hasLegacyBackup,
+      hasPreV8Backup,
+    };
+  }
+
+  // =========================================================================
+  // CASE 2: Safe one-time migration from legacy v1 `siterun_items`
+  // =========================================================================
+  if (!hasScopeKey && !hasScheduleKey && rawLegacyItemsString) {
     let parsedLegacy: unknown[] | null = null;
     try {
       const candidate = JSON.parse(rawLegacyItemsString);
@@ -658,10 +1033,11 @@ function readInitialState(): {
         }
         hasLegacyBackup = true;
       } catch {
-        // Ignore quota errors
+        // ignore
       }
 
-      const migrated = migrateLegacyItemsPayload(
+      const subcontractors = normalizeSubcontractors(storedSubcontractors, trades);
+      const migrated = migrateLegacyV1ItemsPayload(
         parsedLegacy,
         projects,
         trades,
@@ -671,89 +1047,130 @@ function readInitialState(): {
       try {
         localStorage.setItem(STORAGE_KEYS.PROJECTS, JSON.stringify(projects));
         localStorage.setItem(STORAGE_KEYS.TRADES, JSON.stringify(trades));
+        localStorage.setItem(STORAGE_KEYS.SUBCONTRACTORS, JSON.stringify(subcontractors));
         localStorage.setItem(
           STORAGE_KEYS.SCHEDULE_ITEMS,
           JSON.stringify(migrated.scheduleItems)
         );
+        localStorage.setItem(STORAGE_KEYS.SCOPE_ITEMS, JSON.stringify(migrated.scopeItems));
         localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(migrated.tasks));
         localStorage.setItem(STORAGE_KEYS.DOCUMENTS, JSON.stringify(migrated.documents));
         localStorage.setItem(STORAGE_KEYS.INITIALIZED_V2, 'true');
+        localStorage.setItem(STORAGE_KEYS.INITIALIZED_V3, 'true');
       } catch {
-        // Ignore quota errors
+        // ignore
       }
 
       return {
         projects,
         trades,
+        subcontractors,
         scheduleItems: migrated.scheduleItems,
+        scopeItems: migrated.scopeItems,
         tasks: migrated.tasks,
         documents: migrated.documents,
         theme,
         sortPrefs,
         hasLegacyBackup,
+        hasPreV8Backup,
       };
     }
   }
 
-  // Case 2: Fresh install with no saved data
-  if (!initializedV2 && !hasScheduleKey) {
-    const scheduleItems = createSampleScheduleItems();
+  // =========================================================================
+  // CASE 3: Fresh install with no saved data -> load 3-tier sample data
+  // =========================================================================
+  if (!initializedV3 && !hasScopeKey && !hasScheduleKey) {
+    const subcontractors =
+      storedSubcontractors !== null
+        ? normalizeSubcontractors(storedSubcontractors, trades)
+        : createSampleSubcontractors();
+    const scheduleItems = createSampleScheduleGroups();
+    const scopeItems = createSampleScopeItems();
     const tasks = createSampleTasks();
-    const scheduleIdSet = new Set(scheduleItems.map((s) => s.id));
+    const groupIdSet = new Set(scheduleItems.map((g) => g.id));
+    const scopeIdSet = new Set(scopeItems.map((s) => s.id));
     const taskMap = new Map(tasks.map((t) => [t.id, t]));
     const documents =
       storedDocuments !== null
-        ? normalizeDocuments(storedDocuments, projects, trades, scheduleIdSet, taskMap)
+        ? normalizeDocuments(
+            storedDocuments,
+            projects,
+            trades,
+            groupIdSet,
+            scopeIdSet,
+            taskMap
+          )
         : createSampleDocuments();
 
     try {
       localStorage.setItem(STORAGE_KEYS.PROJECTS, JSON.stringify(projects));
       localStorage.setItem(STORAGE_KEYS.TRADES, JSON.stringify(trades));
+      localStorage.setItem(STORAGE_KEYS.SUBCONTRACTORS, JSON.stringify(subcontractors));
       localStorage.setItem(STORAGE_KEYS.SCHEDULE_ITEMS, JSON.stringify(scheduleItems));
+      localStorage.setItem(STORAGE_KEYS.SCOPE_ITEMS, JSON.stringify(scopeItems));
       localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(tasks));
       localStorage.setItem(STORAGE_KEYS.DOCUMENTS, JSON.stringify(documents));
       localStorage.setItem(STORAGE_KEYS.INITIALIZED_V2, 'true');
+      localStorage.setItem(STORAGE_KEYS.INITIALIZED_V3, 'true');
     } catch {
-      // Ignore quota errors
+      // ignore
     }
 
     return {
       projects,
       trades,
+      subcontractors,
       scheduleItems,
+      scopeItems,
       tasks,
       documents,
       theme,
       sortPrefs,
       hasLegacyBackup,
+      hasPreV8Backup,
     };
   }
 
-  // Case 3: Existing two-table workspace (preserve existing saved data + default new task fields gracefully)
-  const storedSchedule = readStoredArray<unknown>(STORAGE_KEYS.SCHEDULE_ITEMS);
-  const storedTasks = readStoredArray<unknown>(STORAGE_KEYS.TASKS);
-
-  const scheduleItems = normalizeScheduleItems(storedSchedule, projects, trades);
-  const scheduleIdSet = new Set(scheduleItems.map((s) => s.id));
-  const tasks = normalizeTasks(storedTasks, projects, scheduleIdSet);
+  // =========================================================================
+  // CASE 4: Existing 3-tier workspace
+  // =========================================================================
+  const subcontractors = normalizeSubcontractors(storedSubcontractors, trades);
+  const validSubIds = new Set(subcontractors.map((sub) => sub.id));
+  const scheduleItems = normalizeScheduleGroups(storedSchedule, projects);
+  const groupIdSet = new Set(scheduleItems.map((g) => g.id));
+  const scopeItems = normalizeScopeItems(
+    storedScopes,
+    projects,
+    trades,
+    groupIdSet,
+    validSubIds
+  );
+  const scopeIdSet = new Set(scopeItems.map((s) => s.id));
+  const tasks = normalizeTasks(storedTasks, projects, scopeIdSet, false);
   const taskMap = new Map(tasks.map((t) => [t.id, t]));
   const documents = normalizeDocuments(
     storedDocuments,
     projects,
     trades,
-    scheduleIdSet,
-    taskMap
+    groupIdSet,
+    scopeIdSet,
+    taskMap,
+    false
   );
 
   return {
     projects,
     trades,
+    subcontractors,
     scheduleItems,
+    scopeItems,
     tasks,
     documents,
     theme,
     sortPrefs,
     hasLegacyBackup,
+    hasPreV8Backup,
   };
 }
 
@@ -761,12 +1178,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const initial = useMemo(() => readInitialState(), []);
   const [projects, setProjects] = useState<Project[]>(initial.projects);
   const [trades, setTrades] = useState<Trade[]>(initial.trades);
+  const [subcontractors, setSubcontractors] = useState<Subcontractor[]>(initial.subcontractors);
   const [scheduleItems, setScheduleItems] = useState<ScheduleItem[]>(initial.scheduleItems);
+  const [scopeItems, setScopeItems] = useState<ScopeItem[]>(initial.scopeItems);
   const [tasks, setTasks] = useState<TaskItem[]>(initial.tasks);
   const [documents, setDocuments] = useState<ProjectDocument[]>(initial.documents);
   const [theme, setThemeState] = useState<ThemeMode>(initial.theme);
   const [sortPrefs, setSortPrefs] = useState<SortPrefs>(initial.sortPrefs);
   const [hasLegacyBackup] = useState<boolean>(initial.hasLegacyBackup);
+  const [hasPreV8Backup] = useState<boolean>(initial.hasPreV8Backup);
   const [toast, setToast] = useState<ToastNotice | null>(null);
 
   const showToast = useCallback((message: string, undoLabel?: string, onUndo?: () => void) => {
@@ -781,6 +1201,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const getLegacyBackupRaw = useCallback((): string | null => {
     try {
       return localStorage.getItem(STORAGE_KEYS.LEGACY_BACKUP);
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const getPreV8BackupRaw = useCallback((): string | null => {
+    try {
+      return localStorage.getItem(STORAGE_KEYS.PRE_V8_BACKUP);
     } catch {
       return null;
     }
@@ -834,11 +1262,27 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   useEffect(() => {
     try {
+      localStorage.setItem(STORAGE_KEYS.SUBCONTRACTORS, JSON.stringify(subcontractors));
+    } catch {
+      // ignore
+    }
+  }, [subcontractors]);
+
+  useEffect(() => {
+    try {
       localStorage.setItem(STORAGE_KEYS.SCHEDULE_ITEMS, JSON.stringify(scheduleItems));
     } catch {
       // ignore
     }
   }, [scheduleItems]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.SCOPE_ITEMS, JSON.stringify(scopeItems));
+    } catch {
+      // ignore
+    }
+  }, [scopeItems]);
 
   useEffect(() => {
     try {
@@ -865,48 +1309,230 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, []);
 
   // =========================================================================
-  // SCHEDULE ITEM CRUD & WORKFLOW
+  // TIER 1: SCHEDULE GROUP (`schedule_items`) CRUD & WORKFLOW
   // =========================================================================
 
-  const addScheduleItem = useCallback(
-    (
-      data: Omit<ScheduleItem, 'id' | 'created_at' | 'updated_at' | 'sort_order'>
-    ): ScheduleItem => {
+  const addScheduleGroup = useCallback(
+    (data: AddScheduleGroupInput): ScheduleItem => {
       const now = new Date().toISOString();
-      const startDate =
-        data.start_date && DATE_PATTERN.test(data.start_date) ? data.start_date : null;
-      const stage: ScheduleStage = startDate ? 'scheduled' : 'planned';
-      const newId = generateId('sched');
-
+      const newId = data.id && data.id.trim() ? data.id.trim() : generateId('grp');
       const created: ScheduleItem = {
-        ...data,
         id: newId,
-        title: data.title.trim(),
-        note: data.note.trim(),
-        duration_days: normalizeDuration(data.duration_days),
-        stage,
-        start_date: startDate,
-        depends_on: Array.isArray(data.depends_on) ? data.depends_on : [],
+        project_id: data.project_id,
+        title: data.title.trim() || 'Untitled Group',
         sort_order: 1,
+        is_collapsed: Boolean(data.is_collapsed),
+        note: (data.note ?? '').trim(),
         created_at: now,
         updated_at: now,
       };
 
       setScheduleItems((prev) => {
-        const maxOrder = prev.reduce((max, it) => Math.max(max, it.sort_order), 0);
-        return [...prev, { ...created, sort_order: maxOrder + 1 }];
+        const maxGroupOrder = prev.reduce((max, g) => Math.max(max, g.sort_order), 0);
+        const maxStandaloneScopeOrder = scopeItems
+          .filter((s) => s.schedule_item_id === null)
+          .reduce((max, s) => Math.max(max, s.sort_order), 0);
+        const nextOrder = Math.max(maxGroupOrder, maxStandaloneScopeOrder) + 1;
+        return [...prev, { ...created, sort_order: nextOrder }];
       });
 
-      showToast(`Added "${created.title}" to Schedule`);
+      if (!data.silentToast) {
+        showToast(`Created group "${created.title}"`);
+      }
       return created;
     },
-    [showToast]
+    [scopeItems, showToast]
   );
 
-  const updateScheduleItem = useCallback(
+  const updateScheduleGroup = useCallback(
     (id: string, patch: Partial<Omit<ScheduleItem, 'id' | 'created_at'>>) => {
       const now = new Date().toISOString();
       setScheduleItems((prev) =>
+        prev.map((group) => {
+          if (group.id !== id) return group;
+          return {
+            ...group,
+            ...patch,
+            title: patch.title !== undefined ? patch.title.trim() : group.title,
+            note: patch.note !== undefined ? patch.note.trim() : group.note,
+            updated_at: now,
+          };
+        })
+      );
+      if (patch.project_id) {
+        const nextProjId = patch.project_id;
+        setScopeItems((prev) =>
+          prev.map((s) =>
+            s.schedule_item_id === id ? { ...s, project_id: nextProjId, updated_at: now } : s
+          )
+        );
+      }
+    },
+    []
+  );
+
+  const deleteScheduleGroup = useCallback(
+    (id: string) => {
+      const target = scheduleItems.find((g) => g.id === id);
+      setScheduleItems((prev) => prev.filter((g) => g.id !== id));
+      // Preserve all child scope_items as standalone flat items
+      setScopeItems((prev) =>
+        prev.map((s) =>
+          s.schedule_item_id === id ? { ...s, schedule_item_id: null } : s
+        )
+      );
+      setDocuments((prev) =>
+        prev.map((d) => (d.schedule_item_id === id ? { ...d, schedule_item_id: null } : d))
+      );
+      if (target) {
+        showToast(`Deleted group "${target.title}" (scopes kept as standalone)`);
+      }
+    },
+    [scheduleItems, showToast]
+  );
+
+  const toggleScheduleGroupCollapsed = useCallback((id: string) => {
+    setScheduleItems((prev) =>
+      prev.map((g) => (g.id === id ? { ...g, is_collapsed: !g.is_collapsed } : g))
+    );
+  }, []);
+
+  /**
+   * Reorders top-level entries in Schedule -> Sequence view (groups + standalone scopes)
+   * using their shared `sort_order` scale.
+   */
+  const reorderTopLevelSequence = useCallback(
+    (
+      entryId: string,
+      entryType: 'group' | 'scope',
+      direction: 'up' | 'down',
+      visibleEntries: TopLevelSequenceEntry[]
+    ) => {
+      const currentIdx = visibleEntries.findIndex(
+        (e) => e.id === entryId && e.type === entryType
+      );
+      if (currentIdx === -1) return;
+      const swapIdx = direction === 'up' ? currentIdx - 1 : currentIdx + 1;
+      if (swapIdx < 0 || swapIdx >= visibleEntries.length) return;
+
+      const reordered = [...visibleEntries];
+      const [moved] = reordered.splice(currentIdx, 1);
+      reordered.splice(swapIdx, 0, moved);
+
+      const groupOrderMap = new Map<string, number>();
+      const scopeOrderMap = new Map<string, number>();
+      reordered.forEach((entry, idx) => {
+        const order = (idx + 1) * 10;
+        if (entry.type === 'group') groupOrderMap.set(entry.id, order);
+        else scopeOrderMap.set(entry.id, order);
+      });
+
+      if (groupOrderMap.size > 0) {
+        setScheduleItems((prev) =>
+          prev.map((g) =>
+            groupOrderMap.has(g.id) ? { ...g, sort_order: groupOrderMap.get(g.id)! } : g
+          )
+        );
+      }
+      if (scopeOrderMap.size > 0) {
+        setScopeItems((prev) =>
+          prev.map((s) =>
+            scopeOrderMap.has(s.id) ? { ...s, sort_order: scopeOrderMap.get(s.id)! } : s
+          )
+        );
+      }
+    },
+    []
+  );
+
+  // =========================================================================
+  // TIER 2: SCOPE ITEM (`scope_items`) CRUD & WORKFLOW
+  // =========================================================================
+
+  const addScopeItem = useCallback(
+    (data: AddScopeItemInput): ScopeItem => {
+      const now = new Date().toISOString();
+      const startDate =
+        data.start_date && DATE_PATTERN.test(data.start_date) ? data.start_date : null;
+      const stage: ScheduleStage = startDate ? 'scheduled' : 'planned';
+      const newId = data.id && data.id.trim() ? data.id.trim() : generateId('scope');
+
+      const created: ScopeItem = {
+        id: newId,
+        project_id: data.project_id,
+        schedule_item_id: data.schedule_item_id ?? null,
+        trade_id: data.trade_id,
+        subcontractor_id: data.subcontractor_id ?? null,
+        title: data.title.trim(),
+        duration_days: normalizeDuration(data.duration_days),
+        sort_order: 1,
+        stage,
+        start_date: startDate,
+        depends_on: Array.isArray(data.depends_on)
+          ? data.depends_on.filter((depId) => depId !== newId)
+          : [],
+        status: data.status ?? 'open',
+        note: data.note.trim(),
+        created_at: now,
+        updated_at: now,
+      };
+
+      setScopeItems((prev) => {
+        const siblings = created.schedule_item_id
+          ? prev.filter((s) => s.schedule_item_id === created.schedule_item_id)
+          : prev.filter((s) => s.schedule_item_id === null);
+        const maxScopeOrder = siblings.reduce((max, it) => Math.max(max, it.sort_order), 0);
+        const maxGroupOrder = created.schedule_item_id
+          ? 0
+          : scheduleItems.reduce((max, g) => Math.max(max, g.sort_order), 0);
+        const nextOrder = Math.max(maxScopeOrder, maxGroupOrder) + 1;
+        return [...prev, { ...created, sort_order: nextOrder }];
+      });
+
+      if (data.initialTasks && data.initialTasks.length > 0) {
+        const validDrafts = data.initialTasks.filter((t) => t.title.trim().length > 0);
+        if (validDrafts.length > 0) {
+          setTasks((prev) => {
+            const maxListOrder = prev.reduce(
+              (max, t) => Math.max(max, Number.isFinite(t.list_order) ? t.list_order : 0),
+              0
+            );
+            const createdTasks: TaskItem[] = validDrafts.map((draft, idx) => ({
+              id: draft.id || generateId('task'),
+              project_id: created.project_id,
+              scope_item_id: created.id,
+              trade_id: created.trade_id,
+              title: draft.title.trim(),
+              sort_order: (idx + 1) * 10,
+              list_order: maxListOrder + (idx + 1) * 10,
+              priority: normalizePriority(draft.priority),
+              due_date:
+                draft.due_date && DATE_PATTERN.test(draft.due_date) ? draft.due_date : null,
+              location_tag: normalizeLocationTag(draft.location_tag),
+              waiting_on: Boolean(draft.waiting_on),
+              status: 'open',
+              follow_up_date: null,
+              note: (draft.note ?? '').trim(),
+              created_at: now,
+              status_updated_at: now,
+            }));
+            return [...prev, ...createdTasks];
+          });
+        }
+      }
+
+      if (!data.silentToast) {
+        showToast(`Saved "${created.title}" to Schedule`);
+      }
+      return created;
+    },
+    [scheduleItems, showToast]
+  );
+
+  const updateScopeItem = useCallback(
+    (id: string, patch: Partial<Omit<ScopeItem, 'id' | 'created_at'>>) => {
+      const now = new Date().toISOString();
+      setScopeItems((prev) =>
         prev.map((item) => {
           if (item.id !== id) return item;
           const nextStartDate =
@@ -951,10 +1577,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     []
   );
 
-  const deleteScheduleItem = useCallback(
+  const deleteScopeItem = useCallback(
     (id: string) => {
-      const target = scheduleItems.find((s) => s.id === id);
-      setScheduleItems((prev) =>
+      const target = scopeItems.find((s) => s.id === id);
+      setScopeItems((prev) =>
         prev
           .filter((s) => s.id !== id)
           .map((s) =>
@@ -965,39 +1591,40 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       );
       setTasks((prev) =>
         prev.map((t) =>
-          t.schedule_item_id === id
+          t.scope_item_id === id
             ? {
                 ...t,
-                schedule_item_id: null,
+                scope_item_id: null,
                 trade_id: t.trade_id ?? target?.trade_id ?? null,
               }
             : t
         )
       );
       setDocuments((prev) =>
-        prev.map((d) => (d.schedule_item_id === id ? { ...d, schedule_item_id: null } : d))
+        prev.map((d) => (d.scope_item_id === id ? { ...d, scope_item_id: null } : d))
       );
       if (target) {
         showToast(`Deleted "${target.title}"`);
       }
     },
-    [scheduleItems, showToast]
+    [scopeItems, showToast]
   );
 
-  const markScheduleItemDone = useCallback(
+  const markScopeItemDone = useCallback(
     (id: string) => {
-      const target = scheduleItems.find((s) => s.id === id);
+      const target = scopeItems.find((s) => s.id === id);
       if (!target || target.status === 'done') return;
 
+      const previousStatus = target.status;
       const previousUpdated = target.updated_at;
       const now = new Date().toISOString();
 
-      const statusMap = new Map<string, ScheduleStatus>();
-      for (const s of scheduleItems) {
+      const statusMap = new Map<string, ScopeStatus>();
+      for (const s of scopeItems) {
         statusMap.set(s.id, s.id === id ? 'done' : s.status);
       }
 
-      const dependentOpen = scheduleItems.filter(
+      const dependentOpen = scopeItems.filter(
         (s) => s.id !== id && s.status !== 'done' && s.depends_on.includes(id)
       );
       const newlyReadyCount = dependentOpen.filter((s) =>
@@ -1007,44 +1634,44 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         })
       ).length;
 
-      setScheduleItems((prev) =>
+      setScopeItems((prev) =>
         prev.map((s) => (s.id === id ? { ...s, status: 'done', updated_at: now } : s))
       );
 
       let toastMsg = `Completed "${target.title}"`;
       if (newlyReadyCount > 0) {
-        toastMsg = `Completed — unblocked ${newlyReadyCount} schedule item${newlyReadyCount === 1 ? '' : 's'}`;
+        toastMsg = `Completed — unblocked ${newlyReadyCount} scope${newlyReadyCount === 1 ? '' : 's'}`;
       } else if (dependentOpen.length > 0) {
-        toastMsg = `Completed — updated ${dependentOpen.length} dependent item${dependentOpen.length === 1 ? '' : 's'}`;
+        toastMsg = `Completed — updated ${dependentOpen.length} dependent scope${dependentOpen.length === 1 ? '' : 's'}`;
       }
 
       showToast(toastMsg, 'Undo', () => {
-        setScheduleItems((prev) =>
+        setScopeItems((prev) =>
           prev.map((s) =>
-            s.id === id ? { ...s, status: 'open', updated_at: previousUpdated } : s
+            s.id === id ? { ...s, status: previousStatus, updated_at: previousUpdated } : s
           )
         );
       });
     },
-    [scheduleItems, showToast]
+    [scopeItems, showToast]
   );
 
-  const reopenScheduleItem = useCallback(
+  const reopenScopeItem = useCallback(
     (id: string) => {
-      const target = scheduleItems.find((s) => s.id === id);
-      setScheduleItems((prev) =>
+      const target = scopeItems.find((s) => s.id === id);
+      setScopeItems((prev) =>
         prev.map((s) =>
           s.id === id ? { ...s, status: 'open', updated_at: new Date().toISOString() } : s
         )
       );
-      showToast(target ? `Reopened "${target.title}"` : 'Reopened schedule item');
+      showToast(target ? `Reopened "${target.title}"` : 'Reopened scope item');
     },
-    [scheduleItems, showToast]
+    [scopeItems, showToast]
   );
 
-  const setScheduleItemStartDate = useCallback((id: string, date: string | null) => {
+  const setScopeItemStartDate = useCallback((id: string, date: string | null) => {
     const now = new Date().toISOString();
-    setScheduleItems((prev) =>
+    setScopeItems((prev) =>
       prev.map((s) => {
         if (s.id !== id) return s;
         if (date && DATE_PATTERN.test(date)) {
@@ -1055,7 +1682,34 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     );
   }, []);
 
-  const reorderScheduleItem = useCallback(
+  const assignScopeToGroup = useCallback(
+    (scopeId: string, scheduleItemId: string | null) => {
+      const now = new Date().toISOString();
+      const targetGroup = scheduleItemId
+        ? scheduleItems.find((g) => g.id === scheduleItemId) ?? null
+        : null;
+
+      setScopeItems((prev) => {
+        const siblings = scheduleItemId
+          ? prev.filter((s) => s.schedule_item_id === scheduleItemId && s.id !== scopeId)
+          : prev.filter((s) => s.schedule_item_id === null && s.id !== scopeId);
+        const maxOrder = siblings.reduce((max, s) => Math.max(max, s.sort_order), 0);
+        return prev.map((s) => {
+          if (s.id !== scopeId) return s;
+          return {
+            ...s,
+            schedule_item_id: targetGroup ? targetGroup.id : null,
+            project_id: targetGroup ? targetGroup.project_id : s.project_id,
+            sort_order: maxOrder + 1,
+            updated_at: now,
+          };
+        });
+      });
+    },
+    [scheduleItems]
+  );
+
+  const reorderScopeItem = useCallback(
     (id: string, direction: 'up' | 'down', visibleIds: string[]) => {
       const currentIdx = visibleIds.indexOf(id);
       if (currentIdx === -1) return;
@@ -1063,40 +1717,24 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (swapIdx < 0 || swapIdx >= visibleIds.length) return;
       const swapId = visibleIds[swapIdx];
 
-      setScheduleItems((prev) => {
-        const orderMap = new Map<string, number>();
-        visibleIds.forEach((vid, idx) => {
-          const found = prev.find((s) => s.id === vid);
-          orderMap.set(vid, found ? found.sort_order : idx + 1);
-        });
+      setScopeItems((prev) => {
+        const reindexed = new Map<string, number>();
+        visibleIds.forEach((vid, idx) => reindexed.set(vid, (idx + 1) * 10));
+        const aOrder = reindexed.get(id)!;
+        const bOrder = reindexed.get(swapId)!;
+        reindexed.set(id, bOrder);
+        reindexed.set(swapId, aOrder);
 
-        let aOrder = orderMap.get(id)!;
-        let bOrder = orderMap.get(swapId)!;
-
-        if (aOrder === bOrder) {
-          const reindexed = new Map<string, number>();
-          visibleIds.forEach((vid, idx) => reindexed.set(vid, (idx + 1) * 10));
-          aOrder = reindexed.get(id)!;
-          bOrder = reindexed.get(swapId)!;
-          reindexed.set(id, bOrder);
-          reindexed.set(swapId, aOrder);
-          return prev.map((it) =>
-            reindexed.has(it.id) ? { ...it, sort_order: reindexed.get(it.id)! } : it
-          );
-        }
-
-        return prev.map((it) => {
-          if (it.id === id) return { ...it, sort_order: bOrder };
-          if (it.id === swapId) return { ...it, sort_order: aOrder };
-          return it;
-        });
+        return prev.map((it) =>
+          reindexed.has(it.id) ? { ...it, sort_order: reindexed.get(it.id)! } : it
+        );
       });
     },
     []
   );
 
   // =========================================================================
-  // TASK CRUD & QUEUE WORKFLOW
+  // TIER 3: TASK CRUD & QUEUE WORKFLOW
   // =========================================================================
 
   const addTask = useCallback(
@@ -1112,7 +1750,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         id: newId,
         title: data.title.trim(),
         note: data.note.trim(),
-        schedule_item_id: data.schedule_item_id || null,
+        scope_item_id: data.scope_item_id || null,
         trade_id: data.trade_id ?? null,
         priority: normalizePriority(data.priority),
         due_date:
@@ -1129,8 +1767,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       };
 
       setTasks((prev) => {
-        const siblings = created.schedule_item_id
-          ? prev.filter((t) => t.schedule_item_id === created.schedule_item_id)
+        const siblings = created.scope_item_id
+          ? prev.filter((t) => t.scope_item_id === created.scope_item_id)
           : prev;
         const maxSortOrder = siblings.reduce((max, t) => Math.max(max, t.sort_order), 0);
 
@@ -1226,12 +1864,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const now = new Date().toISOString();
 
       let toastMessage = `Completed "${target.title}"`;
-      if (target.schedule_item_id) {
-        const parent = scheduleItems.find((s) => s.id === target.schedule_item_id);
+      if (target.scope_item_id) {
+        const parent = scopeItems.find((s) => s.id === target.scope_item_id);
         const remainingOpenSiblings = tasks
           .filter(
             (t) =>
-              t.schedule_item_id === target.schedule_item_id &&
+              t.scope_item_id === target.scope_item_id &&
               t.id !== id &&
               t.status === 'open'
           )
@@ -1244,7 +1882,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           const nextUp = remainingOpenSiblings[0];
           toastMessage = `Up next → ${nextUp.title}${nextUp.waiting_on ? ' (Waiting)' : ''}`;
         } else if (parent) {
-          toastMessage = `All prep done for ${parent.title}`;
+          toastMessage = `All tasks done for ${parent.title}`;
         }
       }
 
@@ -1264,7 +1902,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         );
       });
     },
-    [tasks, scheduleItems, showToast]
+    [tasks, scopeItems, showToast]
   );
 
   const reopenTask = useCallback(
@@ -1361,25 +1999,26 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [tasks, showToast]
   );
 
-  const convertRadarTaskToScheduleItem = useCallback(
-    (id: string): ScheduleItem | null => {
+  const convertRadarTaskToScopeItem = useCallback(
+    (id: string): ScopeItem | null => {
       const target = tasks.find((t) => t.id === id);
       if (!target) return null;
 
       const fallbackTradeId = trades[0]?.id ?? DEFAULT_TRADES[0].id;
-      const parentSched = target.schedule_item_id
-        ? scheduleItems.find((s) => s.id === target.schedule_item_id)
+      const parentScope = target.scope_item_id
+        ? scopeItems.find((s) => s.id === target.scope_item_id)
         : null;
       const resolvedTradeId =
-        target.trade_id || parentSched?.trade_id || fallbackTradeId;
+        target.trade_id || parentScope?.trade_id || fallbackTradeId;
 
       const now = new Date().toISOString();
-      const newSched: ScheduleItem = {
-        id: generateId('sched'),
+      const newScope: ScopeItem = {
+        id: generateId('scope'),
         project_id: target.project_id,
+        schedule_item_id: parentScope?.schedule_item_id ?? null,
         trade_id: resolvedTradeId,
+        subcontractor_id: null,
         title: target.title,
-        owner_type: 'sub',
         duration_days: 1,
         sort_order: 1,
         stage: 'planned',
@@ -1391,15 +2030,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         updated_at: now,
       };
 
-      setScheduleItems((prev) => {
+      setScopeItems((prev) => {
         const maxOrder = prev.reduce((max, s) => Math.max(max, s.sort_order), 0);
-        return [...prev, { ...newSched, sort_order: maxOrder + 1 }];
+        return [...prev, { ...newScope, sort_order: maxOrder + 1 }];
       });
       setTasks((prev) => prev.filter((t) => t.id !== id));
-      showToast(`Converted "${target.title}" to Schedule Item`);
-      return newSched;
+      showToast(`Converted "${target.title}" to Scope Item`);
+      return newScope;
     },
-    [tasks, trades, scheduleItems, showToast]
+    [tasks, trades, scopeItems, showToast]
   );
 
   const reorderChildTask = useCallback(
@@ -1429,13 +2068,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const promoteTaskToFront = useCallback(
     (taskId: string) => {
       const target = tasks.find((t) => t.id === taskId);
-      if (!target || !target.schedule_item_id) return;
+      if (!target || !target.scope_item_id) return;
 
       setTasks((prev) => {
         const openSiblings = prev
           .filter(
             (t) =>
-              t.schedule_item_id === target.schedule_item_id &&
+              t.scope_item_id === target.scope_item_id &&
               t.status === 'open' &&
               t.id !== taskId
           )
@@ -1455,10 +2094,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [tasks, showToast]
   );
 
-  /**
-   * Snapshots visible order into `list_order` (never touching `sort_order`),
-   * swaps the target task up/down, and switches that tab's sort_prefs to "manual".
-   */
   const reorderTaskInTab = useCallback(
     (
       tab: SortTabKey,
@@ -1509,6 +2144,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         url: safeUrl,
         note: data.note.trim(),
         schedule_item_id: data.schedule_item_id || null,
+        scope_item_id: data.scope_item_id || null,
         task_id: data.task_id || null,
         updated_at: new Date().toISOString(),
       };
@@ -1559,7 +2195,24 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [showToast]
   );
 
-  const linkDocumentToScheduleItem = useCallback(
+  const linkDocumentToScopeItem = useCallback(
+    (docId: string, scopeItemId: string | null) => {
+      setDocuments((prev) =>
+        prev.map((doc) =>
+          doc.id === docId
+            ? {
+                ...doc,
+                scope_item_id: scopeItemId,
+                updated_at: new Date().toISOString(),
+              }
+            : doc
+        )
+      );
+    },
+    []
+  );
+
+  const linkDocumentToScheduleGroup = useCallback(
     (docId: string, scheduleItemId: string | null) => {
       setDocuments((prev) =>
         prev.map((doc) =>
@@ -1612,6 +2265,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (!fallbackProject) return { ok: false, error: 'Unable to delete project.' };
 
       setScheduleItems((prev) =>
+        prev.map((g) => (g.project_id === id ? { ...g, project_id: fallbackProject.id } : g))
+      );
+      setScopeItems((prev) =>
         prev.map((s) => (s.project_id === id ? { ...s, project_id: fallbackProject.id } : s))
       );
       setTasks((prev) =>
@@ -1620,7 +2276,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setDocuments((prev) =>
         prev.map((d) =>
           d.project_id === id
-            ? { ...d, project_id: fallbackProject.id, schedule_item_id: null, task_id: null }
+            ? {
+                ...d,
+                project_id: fallbackProject.id,
+                schedule_item_id: null,
+                scope_item_id: null,
+                task_id: null,
+              }
             : d
         )
       );
@@ -1632,25 +2294,42 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const addTrade = useCallback(
-    (name: string, color: string) => {
+    (name: string, color: string, isSelfPerformed = false): Trade | null => {
       const cleanName = name.trim();
-      if (!cleanName) return;
-      setTrades((prev) => [
-        ...prev,
-        { id: generateId('trade'), name: cleanName, color: color || '#475569' },
-      ]);
+      if (!cleanName) return null;
+      const created: Trade = {
+        id: generateId('trade'),
+        name: cleanName,
+        color: color || '#475569',
+        is_self_performed: Boolean(isSelfPerformed),
+      };
+      setTrades((prev) => [...prev, created]);
       showToast(`Added trade "${cleanName}"`);
+      return created;
     },
     [showToast]
   );
 
-  const updateTrade = useCallback((id: string, name: string, color: string) => {
-    const cleanName = name.trim();
-    if (!cleanName) return;
-    setTrades((prev) =>
-      prev.map((t) => (t.id === id ? { ...t, name: cleanName, color: color || t.color } : t))
-    );
-  }, []);
+  const updateTrade = useCallback(
+    (id: string, name: string, color: string, isSelfPerformed?: boolean) => {
+      const cleanName = name.trim();
+      if (!cleanName) return;
+      setTrades((prev) =>
+        prev.map((t) =>
+          t.id === id
+            ? {
+                ...t,
+                name: cleanName,
+                color: color || t.color,
+                is_self_performed:
+                  isSelfPerformed !== undefined ? isSelfPerformed : t.is_self_performed,
+              }
+            : t
+        )
+      );
+    },
+    []
+  );
 
   const deleteTrade = useCallback(
     (id: string): { ok: boolean; error?: string } => {
@@ -1660,8 +2339,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const fallbackTrade = trades.find((t) => t.id !== id);
       if (!fallbackTrade) return { ok: false, error: 'Unable to delete trade.' };
 
-      setScheduleItems((prev) =>
+      setScopeItems((prev) =>
         prev.map((s) => (s.trade_id === id ? { ...s, trade_id: fallbackTrade.id } : s))
+      );
+      setSubcontractors((prev) =>
+        prev.map((sub) => (sub.trade_id === id ? { ...sub, trade_id: fallbackTrade.id } : sub))
       );
       setTasks((prev) =>
         prev.map((t) => (t.trade_id === id ? { ...t, trade_id: fallbackTrade.id } : t))
@@ -1677,21 +2359,88 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   // =========================================================================
+  // SUBCONTRACTOR CRUD
+  // =========================================================================
+
+  const addSubcontractor = useCallback(
+    (data: Omit<Subcontractor, 'id'>): Subcontractor | null => {
+      const cleanName = data.name.trim();
+      if (!cleanName || !data.trade_id) return null;
+      const created: Subcontractor = {
+        id: generateId('sub'),
+        trade_id: data.trade_id,
+        name: cleanName,
+        ...(data.contact_name?.trim() ? { contact_name: data.contact_name.trim() } : {}),
+        ...(data.phone?.trim() ? { phone: data.phone.trim() } : {}),
+        ...(data.note?.trim() ? { note: data.note.trim() } : {}),
+      };
+      setSubcontractors((prev) => [...prev, created]);
+      showToast(`Added subcontractor "${cleanName}"`);
+      return created;
+    },
+    [showToast]
+  );
+
+  const updateSubcontractor = useCallback(
+    (id: string, patch: Partial<Omit<Subcontractor, 'id'>>) => {
+      setSubcontractors((prev) =>
+        prev.map((sub) => {
+          if (sub.id !== id) return sub;
+          const nextName =
+            patch.name !== undefined ? patch.name.trim() || sub.name : sub.name;
+          const nextContact =
+            patch.contact_name !== undefined ? patch.contact_name.trim() : sub.contact_name;
+          const nextPhone =
+            patch.phone !== undefined ? patch.phone.trim() : sub.phone;
+          const nextNote = patch.note !== undefined ? patch.note.trim() : sub.note;
+          return {
+            id: sub.id,
+            trade_id: patch.trade_id ?? sub.trade_id,
+            name: nextName,
+            ...(nextContact ? { contact_name: nextContact } : {}),
+            ...(nextPhone ? { phone: nextPhone } : {}),
+            ...(nextNote ? { note: nextNote } : {}),
+          };
+        })
+      );
+    },
+    []
+  );
+
+  const deleteSubcontractor = useCallback(
+    (id: string) => {
+      const target = subcontractors.find((s) => s.id === id);
+      setSubcontractors((prev) => prev.filter((s) => s.id !== id));
+      setScopeItems((prev) =>
+        prev.map((item) =>
+          item.subcontractor_id === id ? { ...item, subcontractor_id: null } : item
+        )
+      );
+      if (target) {
+        showToast(`Removed subcontractor "${target.name}"`);
+      }
+    },
+    [subcontractors, showToast]
+  );
+
+  // =========================================================================
   // BACKUP / RESTORE / SAMPLE DATA
   // =========================================================================
 
   const exportJson = useCallback((): ExportPayload => {
     return {
-      version: 4,
+      version: 6,
       exported_at: new Date().toISOString(),
       projects,
       trades,
+      subcontractors,
       schedule_items: scheduleItems,
+      scope_items: scopeItems,
       tasks,
       documents,
       sort_prefs: sortPrefs,
     };
-  }, [projects, trades, scheduleItems, tasks, documents, sortPrefs]);
+  }, [projects, trades, subcontractors, scheduleItems, scopeItems, tasks, documents, sortPrefs]);
 
   const importJson = useCallback(
     (raw: unknown): { ok: boolean; error?: string } => {
@@ -1714,27 +2463,44 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       const cleanProjects = normalizeProjects(data.projects);
       const cleanTrades = normalizeTrades(data.trades);
+      const cleanSubcontractors = normalizeSubcontractors(
+        Array.isArray(data.subcontractors) ? data.subcontractors : [],
+        cleanTrades
+      );
+      const validSubIds = new Set(cleanSubcontractors.map((sub) => sub.id));
 
-      if (Array.isArray(data.schedule_items) && Array.isArray(data.tasks)) {
-        const cleanSchedule = normalizeScheduleItems(
-          data.schedule_items,
-          cleanProjects,
-          cleanTrades
+      // Case A: 3-tier backup (`scope_items` + `tasks`)
+      if (Array.isArray(data.scope_items) && Array.isArray(data.tasks)) {
+        const cleanGroups = normalizeScheduleGroups(
+          Array.isArray(data.schedule_items) ? data.schedule_items : [],
+          cleanProjects
         );
-        const scheduleIdSet = new Set(cleanSchedule.map((s) => s.id));
-        const cleanTasks = normalizeTasks(data.tasks, cleanProjects, scheduleIdSet);
+        const groupIdSet = new Set(cleanGroups.map((g) => g.id));
+        const cleanScopes = normalizeScopeItems(
+          data.scope_items,
+          cleanProjects,
+          cleanTrades,
+          groupIdSet,
+          validSubIds
+        );
+        const scopeIdSet = new Set(cleanScopes.map((s) => s.id));
+        const cleanTasks = normalizeTasks(data.tasks, cleanProjects, scopeIdSet, false);
         const taskMap = new Map(cleanTasks.map((t) => [t.id, t]));
         const cleanDocs = normalizeDocuments(
           Array.isArray(data.documents) ? data.documents : [],
           cleanProjects,
           cleanTrades,
-          scheduleIdSet,
-          taskMap
+          groupIdSet,
+          scopeIdSet,
+          taskMap,
+          false
         );
 
         setProjects(cleanProjects);
         setTrades(cleanTrades);
-        setScheduleItems(cleanSchedule);
+        setSubcontractors(cleanSubcontractors);
+        setScheduleItems(cleanGroups);
+        setScopeItems(cleanScopes);
         setTasks(cleanTasks);
         setDocuments(cleanDocs);
         if (data.sort_prefs) {
@@ -1742,17 +2508,52 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
         try {
           localStorage.setItem(STORAGE_KEYS.INITIALIZED_V2, 'true');
+          localStorage.setItem(STORAGE_KEYS.INITIALIZED_V3, 'true');
         } catch {
           // ignore
         }
         showToast(
-          `Restored ${cleanSchedule.length} schedule items, ${cleanTasks.length} tasks & ${cleanDocs.length} docs`
+          `Restored ${cleanGroups.length} groups, ${cleanScopes.length} scopes & ${cleanTasks.length} tasks`
         );
         return { ok: true };
       }
 
+      // Case B: Older 2-table backup (`schedule_items` + `tasks`, no `scope_items`)
+      if (Array.isArray(data.schedule_items) && Array.isArray(data.tasks)) {
+        const migrated = migrateTwoTablePayloadToThreeTier(
+          data.schedule_items,
+          data.tasks,
+          Array.isArray(data.documents) ? data.documents : [],
+          cleanProjects,
+          cleanTrades,
+          cleanSubcontractors
+        );
+
+        setProjects(cleanProjects);
+        setTrades(cleanTrades);
+        setSubcontractors(cleanSubcontractors);
+        setScheduleItems(migrated.scheduleItems);
+        setScopeItems(migrated.scopeItems);
+        setTasks(migrated.tasks);
+        setDocuments(migrated.documents);
+        if (data.sort_prefs) {
+          setSortPrefs(normalizeSortPrefs(data.sort_prefs));
+        }
+        try {
+          localStorage.setItem(STORAGE_KEYS.INITIALIZED_V2, 'true');
+          localStorage.setItem(STORAGE_KEYS.INITIALIZED_V3, 'true');
+        } catch {
+          // ignore
+        }
+        showToast(
+          `Migrated backup: ${migrated.scopeItems.length} scopes, ${migrated.tasks.length} tasks & ${migrated.documents.length} docs`
+        );
+        return { ok: true };
+      }
+
+      // Case C: Legacy v1 backup (`items`)
       if (Array.isArray(data.items)) {
-        const migrated = migrateLegacyItemsPayload(
+        const migrated = migrateLegacyV1ItemsPayload(
           data.items,
           cleanProjects,
           cleanTrades,
@@ -1760,16 +2561,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         );
         setProjects(cleanProjects);
         setTrades(cleanTrades);
+        setSubcontractors(cleanSubcontractors);
         setScheduleItems(migrated.scheduleItems);
+        setScopeItems(migrated.scopeItems);
         setTasks(migrated.tasks);
         setDocuments(migrated.documents);
         try {
           localStorage.setItem(STORAGE_KEYS.INITIALIZED_V2, 'true');
+          localStorage.setItem(STORAGE_KEYS.INITIALIZED_V3, 'true');
         } catch {
           // ignore
         }
         showToast(
-          `Migrated backup: ${migrated.scheduleItems.length} schedule items, ${migrated.tasks.length} tasks`
+          `Migrated legacy backup: ${migrated.scopeItems.length} scopes, ${migrated.tasks.length} tasks`
         );
         return { ok: true };
       }
@@ -1777,7 +2581,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return {
         ok: false,
         error:
-          'JSON must include "schedule_items" & "tasks" (or legacy "items") arrays.',
+          'JSON must include "scope_items" & "tasks" (or older "schedule_items" / "items") arrays.',
       };
     },
     [showToast]
@@ -1785,25 +2589,30 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const clearSampleData = useCallback(() => {
     setScheduleItems([]);
+    setScopeItems([]);
     setTasks([]);
     setDocuments([]);
     try {
       localStorage.setItem(STORAGE_KEYS.INITIALIZED_V2, 'true');
+      localStorage.setItem(STORAGE_KEYS.INITIALIZED_V3, 'true');
     } catch {
       // ignore
     }
-    showToast('Cleared all schedule items, tasks, and documents');
+    showToast('Cleared all schedule groups, scopes, tasks, and documents');
   }, [showToast]);
 
   const reloadSampleData = useCallback(() => {
     setProjects(DEFAULT_PROJECTS);
     setTrades(DEFAULT_TRADES);
-    setScheduleItems(createSampleScheduleItems());
+    setSubcontractors(createSampleSubcontractors());
+    setScheduleItems(createSampleScheduleGroups());
+    setScopeItems(createSampleScopeItems());
     setTasks(createSampleTasks());
     setDocuments(createSampleDocuments());
     setSortPrefs({ ...DEFAULT_SORT_PREFS });
     try {
       localStorage.setItem(STORAGE_KEYS.INITIALIZED_V2, 'true');
+      localStorage.setItem(STORAGE_KEYS.INITIALIZED_V3, 'true');
     } catch {
       // ignore
     }
@@ -1813,7 +2622,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const value: StoreContextValue = {
     projects,
     trades,
+    subcontractors,
     scheduleItems,
+    scopeItems,
     tasks,
     documents,
     theme,
@@ -1821,16 +2632,24 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     toast,
     hasLegacyBackup,
     getLegacyBackupRaw,
+    hasPreV8Backup,
+    getPreV8BackupRaw,
     dismissToast,
     setTheme,
     setSortPref,
-    addScheduleItem,
-    updateScheduleItem,
-    deleteScheduleItem,
-    markScheduleItemDone,
-    reopenScheduleItem,
-    setScheduleItemStartDate,
-    reorderScheduleItem,
+    addScheduleGroup,
+    updateScheduleGroup,
+    deleteScheduleGroup,
+    toggleScheduleGroupCollapsed,
+    reorderTopLevelSequence,
+    addScopeItem,
+    updateScopeItem,
+    deleteScopeItem,
+    markScopeItemDone,
+    reopenScopeItem,
+    setScopeItemStartDate,
+    assignScopeToGroup,
+    reorderScopeItem,
     addTask,
     updateTask,
     deleteTask,
@@ -1840,20 +2659,24 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setTaskLocationTag,
     snoozeTask,
     promoteRadarTaskToNext,
-    convertRadarTaskToScheduleItem,
+    convertRadarTaskToScopeItem,
     reorderChildTask,
     promoteTaskToFront,
     reorderTaskInTab,
     addDocument,
     updateDocument,
     deleteDocument,
-    linkDocumentToScheduleItem,
+    linkDocumentToScopeItem,
+    linkDocumentToScheduleGroup,
     addProject,
     updateProject,
     deleteProject,
     addTrade,
     updateTrade,
     deleteTrade,
+    addSubcontractor,
+    updateSubcontractor,
+    deleteSubcontractor,
     exportJson,
     importJson,
     clearSampleData,

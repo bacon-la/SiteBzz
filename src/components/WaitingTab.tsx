@@ -13,13 +13,17 @@ import {
   LocationFilter,
   Project,
   ScheduleItem,
-  ScheduleQueueSummary,
+  ScopeItem,
+  ScopeQueueSummary,
   SortMode,
   TaskItem,
   Trade,
 } from '../types';
-import { formatDurationLabel, getDaysWaiting } from '../utils/dates';
-import { getScheduleTaskQueue } from '../utils/dependencies';
+import { getDaysWaiting } from '../utils/dates';
+import {
+  formatScopeTitleWithStatus,
+  getScopeTaskQueue,
+} from '../utils/dependencies';
 import { sortByTaskMode } from '../utils/sorting';
 import {
   DueDateLabel,
@@ -30,12 +34,13 @@ import {
 
 interface WaitingEntry {
   task: TaskItem;
-  parentSchedule: ScheduleItem | null;
-  queueSummary: ScheduleQueueSummary | null;
+  parentScope: ScopeItem | null;
+  parentGroup: ScheduleItem | null;
+  queueSummary: ScopeQueueSummary | null;
 }
 
 interface WaitingTabProps {
-  filteredScheduleItems: ScheduleItem[];
+  filteredScopeItems: ScopeItem[];
   allTasks: TaskItem[];
   projectFilter: string;
   tradeFilter: string;
@@ -43,13 +48,15 @@ interface WaitingTabProps {
   sortMode: SortMode;
   projectMap: Map<string, Project>;
   tradeMap: Map<string, Trade>;
-  onOpenScheduleDrawer: (item: ScheduleItem) => void;
+  scheduleGroupMap: Map<string, ScheduleItem>;
+  onOpenScopeItem: (item: ScopeItem) => void;
+  onOpenScheduleGroup: (group: ScheduleItem) => void;
   onEditTask: (task: TaskItem) => void;
   onAddNew: () => void;
 }
 
 export const WaitingTab: React.FC<WaitingTabProps> = ({
-  filteredScheduleItems,
+  filteredScopeItems,
   allTasks,
   projectFilter,
   tradeFilter,
@@ -57,7 +64,9 @@ export const WaitingTab: React.FC<WaitingTabProps> = ({
   sortMode,
   projectMap,
   tradeMap,
-  onOpenScheduleDrawer,
+  scheduleGroupMap,
+  onOpenScopeItem,
+  onOpenScheduleGroup,
   onEditTask,
   onAddNew,
 }) => {
@@ -73,23 +82,27 @@ export const WaitingTab: React.FC<WaitingTabProps> = ({
   const waitingEntries = useMemo<WaitingEntry[]>(() => {
     const entries: WaitingEntry[] = [];
 
-    const openFilteredSchedules = filteredScheduleItems.filter((s) => s.status === 'open');
-    for (const sched of openFilteredSchedules) {
-      const queue = getScheduleTaskQueue(sched.id, allTasks);
+    const openFilteredScopes = filteredScopeItems.filter((s) => s.status !== 'done');
+    for (const scope of openFilteredScopes) {
+      const queue = getScopeTaskQueue(scope.id, allTasks);
       if (queue.activeTask && queue.activeTask.waiting_on) {
         if (locationFilter !== 'all' && queue.activeTask.location_tag !== locationFilter) {
           continue;
         }
+        const parentGroup = scope.schedule_item_id
+          ? scheduleGroupMap.get(scope.schedule_item_id) ?? null
+          : null;
         entries.push({
           task: queue.activeTask,
-          parentSchedule: sched,
+          parentScope: scope,
+          parentGroup,
           queueSummary: queue,
         });
       }
     }
 
     const standaloneWaiting = allTasks.filter((t) => {
-      if (t.schedule_item_id !== null) return false;
+      if (t.scope_item_id !== null) return false;
       if (t.status !== 'open' || !t.waiting_on) return false;
       if (projectFilter !== 'ALL' && t.project_id !== projectFilter) return false;
       if (tradeFilter !== 'ALL' && t.trade_id !== tradeFilter) return false;
@@ -100,15 +113,17 @@ export const WaitingTab: React.FC<WaitingTabProps> = ({
     for (const task of standaloneWaiting) {
       entries.push({
         task,
-        parentSchedule: null,
+        parentScope: null,
+        parentGroup: null,
         queueSummary: null,
       });
     }
 
     return sortByTaskMode(entries, sortMode);
   }, [
-    filteredScheduleItems,
+    filteredScopeItems,
     allTasks,
+    scheduleGroupMap,
     projectFilter,
     tradeFilter,
     locationFilter,
@@ -152,9 +167,9 @@ export const WaitingTab: React.FC<WaitingTabProps> = ({
 
   return (
     <div className="divide-y divide-[#d1dad5] border-y border-[#d1dad5] bg-white sm:rounded-lg sm:border dark:divide-[#334155] dark:border-[#334155] dark:bg-[#1e293b]">
-      {waitingEntries.map(({ task, parentSchedule, queueSummary }, idx) => {
+      {waitingEntries.map(({ task, parentScope, parentGroup, queueSummary }, idx) => {
         const proj = projectMap.get(task.project_id);
-        const tradeId = parentSchedule?.trade_id ?? task.trade_id ?? null;
+        const tradeId = parentScope?.trade_id ?? task.trade_id ?? null;
         const trade = tradeId ? tradeMap.get(tradeId) : undefined;
         const daysWaiting = getDaysWaiting(task.status_updated_at);
         const draftValue = noteDrafts[task.id] ?? task.note;
@@ -175,7 +190,7 @@ export const WaitingTab: React.FC<WaitingTabProps> = ({
           <div key={task.id} className="px-2.5 py-2">
             <div className="flex items-start gap-1.5">
               {/* Left Edge: Compact Up/Down Reorder */}
-              <div className="flex shrink-0 flex-col gap-0.5 pt-0.5">
+              <div className="flex shrink-0 flex-col gap-0.5 pt-1">
                 <button
                   type="button"
                   disabled={idx === 0}
@@ -202,6 +217,39 @@ export const WaitingTab: React.FC<WaitingTabProps> = ({
 
               {/* Center Content */}
               <div className="min-w-0 flex-1">
+                {/* Parent Breadcrumb ABOVE Title */}
+                <div className="mb-0.5 flex flex-wrap items-center gap-1 text-[12px] font-semibold leading-tight text-[#42524a] dark:text-[#94a3b8]">
+                  <span className="font-mono-tabular font-bold text-[#111a16] dark:text-slate-200">
+                    [{proj?.short_code ?? '—'}]
+                  </span>
+                  {parentScope && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      {parentGroup && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onOpenScheduleGroup(parentGroup)}
+                            className="max-w-[140px] truncate text-[#42524a] hover:text-[#2e6c4a] hover:underline dark:text-[#94a3b8] dark:hover:text-[#80ad95]"
+                          >
+                            {parentGroup.title}
+                          </button>
+                          <span aria-hidden="true" className="opacity-65">
+                            ›
+                          </span>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onOpenScopeItem(parentScope)}
+                        className="max-w-[230px] truncate text-[#2e6c4a] hover:underline dark:text-[#80ad95]"
+                      >
+                        {formatScopeTitleWithStatus(parentScope)}
+                      </button>
+                    </>
+                  )}
+                </div>
+
                 <div className="flex items-start justify-between gap-2">
                   <button
                     type="button"
@@ -230,9 +278,6 @@ export const WaitingTab: React.FC<WaitingTabProps> = ({
                     }
                     showEmptyTrigger
                   />
-                  <span className="font-mono-tabular font-bold text-[#111a16] dark:text-slate-200">
-                    {proj?.short_code ?? '—'}
-                  </span>
                   {trade && (
                     <span className="inline-flex items-center gap-1">
                       <span
@@ -241,19 +286,6 @@ export const WaitingTab: React.FC<WaitingTabProps> = ({
                       />
                       <span>{trade.name}</span>
                     </span>
-                  )}
-                  {parentSchedule && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <button
-                        type="button"
-                        onClick={() => onOpenScheduleDrawer(parentSchedule)}
-                        className="max-w-[180px] truncate font-semibold text-[#2e6c4a] hover:underline dark:text-[#80ad95]"
-                      >
-                        {parentSchedule.title} (
-                        {formatDurationLabel(parentSchedule.duration_days)})
-                      </button>
-                    </>
                   )}
                   {task.due_date && (
                     <>
@@ -282,7 +314,10 @@ export const WaitingTab: React.FC<WaitingTabProps> = ({
                     <span className="inline-flex min-w-0 items-center gap-1 text-[12px] text-[#42524a] dark:text-[#94a3b8]">
                       <ArrowRight className="h-3 w-3 shrink-0 text-[#2e6c4a] dark:text-[#80ad95]" />
                       <span className="truncate">
-                        Next: <strong className="text-[#111a16] dark:text-slate-200">{nextQueued.title}</strong>
+                        Next:{' '}
+                        <strong className="text-[#111a16] dark:text-slate-200">
+                          {nextQueued.title}
+                        </strong>
                         {extraAfterNext > 0 && ` (+${extraAfterNext})`}
                       </span>
                     </span>

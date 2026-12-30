@@ -30,6 +30,19 @@ export function addDaysToDateString(baseDateStr: string, offsetDays: number): st
   return toLocalDateString(dt);
 }
 
+/**
+ * Returns the next upcoming Monday strictly after baseDateStr.
+ * (If baseDateStr is Monday, returns next week's Monday, i.e. +7 days.)
+ */
+export function getNextMondayString(baseDateStr: string = getTodayString()): string {
+  const dt = parseLocalDate(baseDateStr);
+  if (Number.isNaN(dt.getTime())) return getTodayString();
+  const dow = dt.getDay(); // 0=Sun, 1=Mon, ... 6=Sat
+  const daysUntilMonday = dow === 1 ? 7 : (8 - dow) % 7 || 7;
+  dt.setDate(dt.getDate() + daysUntilMonday);
+  return toLocalDateString(dt);
+}
+
 export function addBusinessDaysToDateString(baseDateStr: string, businessDaysToAdd: number): string {
   const dt = parseLocalDate(baseDateStr);
   if (Number.isNaN(dt.getTime())) return getTodayString();
@@ -46,14 +59,17 @@ export function addBusinessDaysToDateString(baseDateStr: string, businessDaysToA
 
 /**
  * Returns the list of YYYY-MM-DD dates spanned by a scheduled item across business days (Mon–Fri).
- * Partial durations (e.g., 0.5d) round up to 1 calendar day; 1.5d -> 2 business days.
+ * Partial durations (e.g., 0.5d) round up to 1 calendar day; 1.5d -> 2 business days; 10d -> 10 Mon–Fri days.
  */
 export function getBusinessSpanDays(startDateStr: string | null, durationDays: number): string[] {
   if (!startDateStr) return [];
   const startDt = parseLocalDate(startDateStr);
   if (Number.isNaN(startDt.getTime())) return [];
 
-  const totalDays = Math.max(1, Math.ceil(Number.isFinite(durationDays) && durationDays > 0 ? durationDays : 1));
+  const totalDays = Math.max(
+    1,
+    Math.ceil(Number.isFinite(durationDays) && durationDays > 0 ? durationDays : 1)
+  );
   const dates: string[] = [toLocalDateString(startDt)];
 
   const cursor = new Date(startDt.getTime());
@@ -93,10 +109,32 @@ export function formatCompactMonthDay(dateStr: string | null | undefined): strin
   return `${dt.getMonth() + 1}/${dt.getDate()}`;
 }
 
+export function formatWeekdayMonthDay(dateStr: string | null | undefined): string {
+  if (!dateStr) return '';
+  const dt = parseLocalDate(dateStr);
+  if (Number.isNaN(dt.getTime())) return '';
+  const weekday = dt.toLocaleDateString(undefined, { weekday: 'short' });
+  return `${weekday} ${dt.getMonth() + 1}/${dt.getDate()}`;
+}
+
 export function formatDurationLabel(durationDays: number): string {
   const val = Number.isFinite(durationDays) && durationDays > 0 ? durationDays : 1;
   const rounded = Math.round(val * 10) / 10;
+  if (rounded >= 5 && rounded % 5 === 0) {
+    return `${rounded / 5}wk`;
+  }
   return `${rounded}d`;
+}
+
+export function formatDurationDetailed(durationDays: number): string {
+  const val = Number.isFinite(durationDays) && durationDays > 0 ? durationDays : 1;
+  const rounded = Math.round(val * 10) / 10;
+  const dayUnit = rounded === 1 ? 'bus. day' : 'bus. days';
+  if (rounded >= 5 && rounded % 5 === 0) {
+    const wks = rounded / 5;
+    return `${wks} wk / ${rounded} ${dayUnit}`;
+  }
+  return `${rounded} ${dayUnit}`;
 }
 
 export function formatAgendaDayHeader(dateStr: string): {

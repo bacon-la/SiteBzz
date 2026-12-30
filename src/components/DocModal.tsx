@@ -10,6 +10,7 @@ interface DocModalProps {
   defaultProjectId: string;
   defaultTradeId: string;
   defaultScheduleItemId?: string | null;
+  defaultScopeItemId?: string | null;
   onClose: () => void;
 }
 
@@ -19,12 +20,14 @@ export const DocModal: React.FC<DocModalProps> = ({
   defaultProjectId,
   defaultTradeId,
   defaultScheduleItemId = null,
+  defaultScopeItemId = null,
   onClose,
 }) => {
   const {
     projects,
     trades,
     scheduleItems,
+    scopeItems,
     addDocument,
     updateDocument,
     deleteDocument,
@@ -36,6 +39,7 @@ export const DocModal: React.FC<DocModalProps> = ({
   const [tradeId, setTradeId] = useState(defaultTradeId);
   const [docType, setDocType] = useState<DocType>('Proposal');
   const [scheduleItemId, setScheduleItemId] = useState<string>('');
+  const [scopeItemId, setScopeItemId] = useState<string>('');
   const [note, setNote] = useState('');
   const [urlError, setUrlError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -52,6 +56,7 @@ export const DocModal: React.FC<DocModalProps> = ({
       setTradeId(editingDoc.trade_id);
       setDocType(editingDoc.doc_type);
       setScheduleItemId(editingDoc.schedule_item_id ?? '');
+      setScopeItemId(editingDoc.scope_item_id ?? '');
       setNote(editingDoc.note);
     } else {
       setTitle('');
@@ -60,6 +65,7 @@ export const DocModal: React.FC<DocModalProps> = ({
       setTradeId(defaultTradeId || trades[0]?.id || '');
       setDocType('Proposal');
       setScheduleItemId(defaultScheduleItemId ?? '');
+      setScopeItemId(defaultScopeItemId ?? '');
       setNote('');
     }
   }, [
@@ -68,6 +74,7 @@ export const DocModal: React.FC<DocModalProps> = ({
     defaultProjectId,
     defaultTradeId,
     defaultScheduleItemId,
+    defaultScopeItemId,
     projects,
     trades,
   ]);
@@ -81,15 +88,26 @@ export const DocModal: React.FC<DocModalProps> = ({
     return () => window.removeEventListener('keydown', handleKey);
   }, [isOpen, onClose]);
 
-  const projectSchedules = useMemo(() => {
+  const groupMap = useMemo(
+    () => new Map(scheduleItems.map((g) => [g.id, g])),
+    [scheduleItems]
+  );
+
+  const projectGroups = useMemo(() => {
     return scheduleItems
+      .filter((g) => g.project_id === projectId)
+      .sort((a, b) => a.sort_order - b.sort_order);
+  }, [scheduleItems, projectId]);
+
+  const projectScopes = useMemo(() => {
+    return scopeItems
       .filter((s) => s.project_id === projectId)
       .sort((a, b) => {
         if (a.status === 'done' && b.status !== 'done') return 1;
         if (a.status !== 'done' && b.status === 'done') return -1;
         return a.sort_order - b.sort_order;
       });
-  }, [scheduleItems, projectId]);
+  }, [scopeItems, projectId]);
 
   if (!isOpen) return null;
 
@@ -97,9 +115,15 @@ export const DocModal: React.FC<DocModalProps> = ({
     setProjectId(nextProjectId);
     if (scheduleItemId) {
       const stillInProject = scheduleItems.some(
-        (s) => s.id === scheduleItemId && s.project_id === nextProjectId
+        (g) => g.id === scheduleItemId && g.project_id === nextProjectId
       );
       if (!stillInProject) setScheduleItemId('');
+    }
+    if (scopeItemId) {
+      const stillInProject = scopeItems.some(
+        (s) => s.id === scopeItemId && s.project_id === nextProjectId
+      );
+      if (!stillInProject) setScopeItemId('');
     }
   };
 
@@ -109,7 +133,9 @@ export const DocModal: React.FC<DocModalProps> = ({
 
     const safeUrl = sanitizeExternalUrl(url);
     if (!safeUrl) {
-      setUrlError('Enter a valid http:// or https:// cloud link (e.g., Google Drive or Dropbox).');
+      setUrlError(
+        'Enter a valid http:// or https:// cloud link (e.g., Google Drive or Dropbox).'
+      );
       return;
     }
 
@@ -120,6 +146,7 @@ export const DocModal: React.FC<DocModalProps> = ({
       trade_id: tradeId || trades[0]?.id || '',
       doc_type: docType,
       schedule_item_id: scheduleItemId || null,
+      scope_item_id: scopeItemId || null,
       task_id: editingDoc?.task_id ?? null,
       note: note.trim(),
     };
@@ -193,7 +220,7 @@ export const DocModal: React.FC<DocModalProps> = ({
               autoFocus={!editingDoc}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g., Original Prime Contract, Revised Electrical Proposal..."
+              placeholder="e.g., Original Prime Contract, Fireplace Elevation..."
               className="min-h-[42px] w-full rounded-lg border border-[#d1dad5] bg-white px-3 text-[15px] font-semibold text-[#111a16] placeholder:font-normal placeholder:text-[#42524a]/60 focus:border-[#80ad95] focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
             />
           </div>
@@ -311,25 +338,52 @@ export const DocModal: React.FC<DocModalProps> = ({
 
             <div>
               <label
-                htmlFor="doc-schedule-item"
+                htmlFor="doc-schedule-group"
                 className="mb-1 block text-[13px] font-semibold text-[#42524a] dark:text-[#94a3b8]"
               >
-                Linked Schedule Scope
+                Linked Schedule Group
               </label>
               <select
-                id="doc-schedule-item"
+                id="doc-schedule-group"
                 value={scheduleItemId}
                 onChange={(e) => setScheduleItemId(e.target.value)}
                 className="min-h-[40px] w-full rounded-lg border border-[#d1dad5] bg-white px-2.5 text-[14px] font-semibold text-[#111a16] focus:border-[#80ad95] focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
               >
-                <option value="">None (Project-level doc)</option>
-                {projectSchedules.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    [{s.status === 'done' ? 'Done' : s.stage}] {s.title}
+                <option value="">None</option>
+                {projectGroups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.title}
                   </option>
                 ))}
               </select>
             </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="doc-scope-item"
+              className="mb-1 block text-[13px] font-semibold text-[#42524a] dark:text-[#94a3b8]"
+            >
+              Linked Scope Item
+            </label>
+            <select
+              id="doc-scope-item"
+              value={scopeItemId}
+              onChange={(e) => setScopeItemId(e.target.value)}
+              className="min-h-[40px] w-full rounded-lg border border-[#d1dad5] bg-white px-2.5 text-[14px] font-semibold text-[#111a16] focus:border-[#80ad95] focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
+            >
+              <option value="">None (Project or Group-level doc)</option>
+              {projectScopes.map((s) => {
+                const grp = s.schedule_item_id ? groupMap.get(s.schedule_item_id) : null;
+                const prefix = grp ? `${grp.title} › ` : '';
+                return (
+                  <option key={s.id} value={s.id}>
+                    [{s.status === 'done' ? 'Done' : s.stage}] {prefix}
+                    {s.title}
+                  </option>
+                );
+              })}
+            </select>
           </div>
 
           <div>

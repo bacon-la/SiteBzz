@@ -16,27 +16,13 @@ import {
 import { useStore } from '../context/StoreContext';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { formatDurationLabel, formatShortDate, getTodayString } from '../utils/dates';
+import { TradeSubManagementPanel } from './TradeSubPicker';
 
 interface SettingsModalProps {
   isOpen: boolean;
   initialSection?: 'general' | 'setup' | 'archive';
   onClose: () => void;
 }
-
-const SWATCH_COLORS = [
-  '#475569',
-  '#ef4444',
-  '#78716c',
-  '#d97706',
-  '#0284c7',
-  '#9333ea',
-  '#ca8a04',
-  '#0891b2',
-  '#0d9488',
-  '#db2777',
-  '#4f46e5',
-  '#b91c1c',
-];
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
@@ -47,20 +33,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     projects,
     trades,
     scheduleItems,
+    scopeItems,
     tasks,
     documents,
     theme,
     hasLegacyBackup,
     getLegacyBackupRaw,
+    hasPreV8Backup,
+    getPreV8BackupRaw,
     setTheme,
     addProject,
     updateProject,
     deleteProject,
-    addTrade,
-    updateTrade,
-    deleteTrade,
-    reopenScheduleItem,
-    deleteScheduleItem,
+    reopenScopeItem,
+    deleteScopeItem,
     reopenTask,
     deleteTask,
     exportJson,
@@ -72,12 +58,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [showIOSGuide, setShowIOSGuide] = useState(false);
 
   const [section, setSection] = useState<'general' | 'setup' | 'archive'>(initialSection);
+  const [selectedManageTradeId, setSelectedManageTradeId] = useState<string>(
+    trades[0]?.id ?? ''
+  );
 
   const [newProjName, setNewProjName] = useState('');
   const [newProjCode, setNewProjCode] = useState('');
-
-  const [newTradeName, setNewTradeName] = useState('');
-  const [newTradeColor, setNewTradeColor] = useState('#0284c7');
 
   const [importFeedback, setImportFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -90,15 +76,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setConfirmClear(false);
       setImportFeedback(null);
       setSetupError(null);
+      if (!trades.some((t) => t.id === selectedManageTradeId) && trades[0]) {
+        setSelectedManageTradeId(trades[0].id);
+      }
     }
-  }, [isOpen, initialSection]);
+  }, [isOpen, initialSection, trades, selectedManageTradeId]);
 
-  const doneScheduleItems = useMemo(
+  const doneScopeItems = useMemo(
     () =>
-      scheduleItems
+      scopeItems
         .filter((s) => s.status === 'done')
         .sort((a, b) => b.updated_at.localeCompare(a.updated_at)),
-    [scheduleItems]
+    [scopeItems]
   );
 
   const doneTasks = useMemo(
@@ -109,13 +98,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     [tasks]
   );
 
-  const totalDoneCount = doneScheduleItems.length + doneTasks.length;
+  const totalDoneCount = doneScopeItems.length + doneTasks.length;
 
   const projectMap = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
   const tradeMap = useMemo(() => new Map(trades.map((t) => [t.id, t])), [trades]);
-  const scheduleMap = useMemo(
-    () => new Map(scheduleItems.map((s) => [s.id, s])),
+  const groupMap = useMemo(
+    () => new Map(scheduleItems.map((g) => [g.id, g])),
     [scheduleItems]
+  );
+  const scopeMap = useMemo(
+    () => new Map(scopeItems.map((s) => [s.id, s])),
+    [scopeItems]
   );
 
   if (!isOpen) return null;
@@ -138,6 +131,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       JSON.stringify(payload, null, 2),
       `sitebzz-backup-${getTodayString()}.json`
     );
+  };
+
+  const handleDownloadPreV8Backup = () => {
+    const raw = getPreV8BackupRaw();
+    if (!raw) return;
+    triggerDownload(raw, `sitebzz-pre-v8-backup-${getTodayString()}.json`);
   };
 
   const handleDownloadLegacyBackup = () => {
@@ -176,16 +175,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setSetupError(null);
   };
 
-  const handleAddTrade = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newTradeName.trim()) return;
-    addTrade(newTradeName, newTradeColor);
-    setNewTradeName('');
-    setSetupError(null);
-  };
-
   const isEmptyWorkspace =
-    scheduleItems.length === 0 && tasks.length === 0 && documents.length === 0;
+    scheduleItems.length === 0 &&
+    scopeItems.length === 0 &&
+    tasks.length === 0 &&
+    documents.length === 0;
 
   return (
     <div
@@ -345,7 +339,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   Offline Backup (JSON)
                 </h3>
                 <p className="mt-0.5 text-[13px] text-[#42524a] dark:text-[#94a3b8]">
-                  Export projects, trades, schedule items, tasks, sort prefs, and document links.
+                  Export projects, trades, subcontractors, schedule groups, scope items, mini-tasks, sort prefs, and document links.
                 </p>
 
                 <div className="mt-2.5 grid grid-cols-2 gap-2">
@@ -374,6 +368,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   />
                 </div>
 
+                {hasPreV8Backup && (
+                  <button
+                    type="button"
+                    onClick={handleDownloadPreV8Backup}
+                    className="mt-2 flex min-h-[38px] w-full items-center justify-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-[13px] font-semibold text-[#92400e] transition-colors hover:bg-amber-500/20 dark:text-amber-300"
+                  >
+                    <History className="h-4 w-4" />
+                    <span>Download Pre-v8 Backup</span>
+                  </button>
+                )}
+
                 {hasLegacyBackup && (
                   <button
                     type="button"
@@ -381,7 +386,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     className="mt-2 flex min-h-[38px] w-full items-center justify-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-[13px] font-semibold text-[#92400e] transition-colors hover:bg-amber-500/20 dark:text-amber-300"
                   >
                     <History className="h-4 w-4" />
-                    <span>Download Legacy Backup (Pre-Migration)</span>
+                    <span>Download Legacy Backup (v1)</span>
                   </button>
                 )}
 
@@ -406,7 +411,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       Done Archive
                     </h3>
                     <p className="mt-0.5 text-[13px] text-[#42524a] dark:text-[#94a3b8]">
-                      Inspect or reopen completed schedule items and tasks.
+                      Inspect or reopen completed scope items and mini-tasks.
                     </p>
                   </div>
                   <button
@@ -426,7 +431,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   Sample Data
                 </h3>
                 <p className="mt-0.5 text-[13px] text-[#42524a] dark:text-[#94a3b8]">
-                  Start fresh with an empty slate while keeping your projects and trades.
+                  Start fresh with an empty slate while keeping your projects, trades, and subcontractors.
                 </p>
 
                 <div className="mt-2.5 flex flex-wrap items-center gap-2">
@@ -533,74 +538,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </section>
 
               <section className="border-t border-[#d1dad5] pt-4 dark:border-[#334155]">
-                <h3 className="text-[15px] font-bold text-[#111a16] dark:text-[#f8fafc]">
-                  Trades & Bubble Colors
-                </h3>
-                <p className="mt-0.5 text-[13px] text-[#42524a] dark:text-[#94a3b8]">
-                  Tap any color swatch to adjust trade bubble contrast on the 14-Day schedule.
-                </p>
-
-                <div className="mt-2 space-y-2">
-                  {trades.map((trade) => (
-                    <TradeEditorRow
-                      key={trade.id}
-                      id={trade.id}
-                      name={trade.name}
-                      color={trade.color}
-                      canDelete={trades.length > 1}
-                      onSave={(name, color) => updateTrade(trade.id, name, color)}
-                      onDelete={() => {
-                        const res = deleteTrade(trade.id);
-                        if (!res.ok && res.error) setSetupError(res.error);
-                      }}
-                    />
-                  ))}
-                </div>
-
-                <form
-                  onSubmit={handleAddTrade}
-                  className="mt-2.5 space-y-2 rounded-lg border border-[#d1dad5] bg-[#f2f5f3] p-2.5 dark:border-[#334155] dark:bg-[#0f172a]"
-                >
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="color"
-                      aria-label="New trade color"
-                      value={newTradeColor}
-                      onChange={(e) => setNewTradeColor(e.target.value)}
-                      className="h-10 w-10 shrink-0 cursor-pointer rounded-lg border border-[#d1dad5] bg-transparent p-0.5 dark:border-[#334155]"
-                    />
-                    <input
-                      type="text"
-                      value={newTradeName}
-                      onChange={(e) => setNewTradeName(e.target.value)}
-                      placeholder="New trade or subcontractor..."
-                      className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-[#d1dad5] bg-white px-2.5 text-[14px] text-[#111a16] focus:border-[#80ad95] focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#f8fafc]"
-                    />
-                    <button
-                      type="submit"
-                      className="inline-flex h-10 items-center gap-1 rounded-lg bg-[#80ad95] px-3 text-[13px] font-bold text-[#0c1d14] hover:bg-[#6d9b83]"
-                    >
-                      <Plus className="h-4 w-4 stroke-[2.5]" />
-                      <span>Add</span>
-                    </button>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {SWATCH_COLORS.map((hex) => (
-                      <button
-                        key={hex}
-                        type="button"
-                        onClick={() => setNewTradeColor(hex)}
-                        style={{ backgroundColor: hex }}
-                        aria-label={`Pick color ${hex}`}
-                        className={`h-6 w-6 rounded-full transition-transform ${
-                          newTradeColor === hex
-                            ? 'scale-110 ring-2 ring-[#80ad95] ring-offset-2 dark:ring-offset-[#0f172a]'
-                            : 'hover:scale-105'
-                        }`}
-                      />
-                    ))}
-                  </div>
-                </form>
+                <TradeSubManagementPanel
+                  mode="manage"
+                  selectedTradeId={selectedManageTradeId}
+                  onSelectTrade={setSelectedManageTradeId}
+                />
               </section>
             </div>
           )}
@@ -613,24 +555,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     Done Archive is empty
                   </p>
                   <p className="mt-1 text-[13px] text-[#42524a] dark:text-[#94a3b8]">
-                    Completed schedule items and tasks appear here and can be reopened anytime.
+                    Completed scope items and mini-tasks appear here and can be reopened anytime.
                   </p>
                 </div>
               ) : (
                 <>
-                  {doneScheduleItems.length > 0 && (
+                  {doneScopeItems.length > 0 && (
                     <section className="space-y-1.5">
                       <h3 className="text-[12px] font-bold uppercase tracking-wider text-[#42524a] dark:text-[#94a3b8]">
-                        Completed Schedule Items ({doneScheduleItems.length})
+                        Completed Scope Items ({doneScopeItems.length})
                       </h3>
                       <div className="divide-y divide-[#d1dad5] overflow-hidden rounded-lg border border-[#d1dad5] bg-[#f2f5f3] dark:divide-[#334155] dark:border-[#334155] dark:bg-[#0f172a]">
-                        {doneScheduleItems.map((sched) => {
-                          const proj = projectMap.get(sched.project_id);
-                          const trade = tradeMap.get(sched.trade_id);
+                        {doneScopeItems.map((scope) => {
+                          const proj = projectMap.get(scope.project_id);
+                          const trade = tradeMap.get(scope.trade_id);
+                          const parentGroup = scope.schedule_item_id
+                            ? groupMap.get(scope.schedule_item_id)
+                            : null;
                           return (
-                            <div key={sched.id} className="px-2.5 py-2">
+                            <div key={scope.id} className="px-2.5 py-2">
                               <p className="text-[15px] font-semibold text-[#42524a] line-through dark:text-slate-300">
-                                {sched.title}
+                                {parentGroup ? `${parentGroup.title} › ` : ''}
+                                {scope.title}
                               </p>
                               <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
                                 <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-[#42524a] dark:text-[#94a3b8]">
@@ -643,18 +589,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                     {proj?.short_code ?? '—'}
                                   </span>
                                   <span className="font-mono-tabular">
-                                    {formatDurationLabel(sched.duration_days)}
+                                    {formatDurationLabel(scope.duration_days)}
                                   </span>
-                                  {sched.start_date && (
+                                  {scope.start_date && (
                                     <span className="font-mono-tabular">
-                                      · {formatShortDate(sched.start_date)}
+                                      · {formatShortDate(scope.start_date)}
                                     </span>
                                   )}
                                 </div>
                                 <div className="flex items-center gap-1.5">
                                   <button
                                     type="button"
-                                    onClick={() => reopenScheduleItem(sched.id)}
+                                    onClick={() => reopenScopeItem(scope.id)}
                                     className="inline-flex min-h-[32px] items-center gap-1 rounded-md bg-[#80ad95] px-2.5 py-1 text-[12px] font-bold text-[#0c1d14] hover:bg-[#6d9b83]"
                                   >
                                     <RotateCcw className="h-3.5 w-3.5" />
@@ -662,8 +608,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={() => deleteScheduleItem(sched.id)}
-                                    aria-label={`Delete ${sched.title}`}
+                                    onClick={() => deleteScopeItem(scope.id)}
+                                    aria-label={`Delete ${scope.title}`}
                                     className="flex h-8 w-8 items-center justify-center rounded-md border border-[#d1dad5] bg-white text-[#42524a] hover:border-red-400 hover:text-[#dc2626] dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8]"
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
@@ -685,8 +631,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <div className="divide-y divide-[#d1dad5] overflow-hidden rounded-lg border border-[#d1dad5] bg-[#f2f5f3] dark:divide-[#334155] dark:border-[#334155] dark:bg-[#0f172a]">
                         {doneTasks.map((task) => {
                           const proj = projectMap.get(task.project_id);
-                          const parentSched = task.schedule_item_id
-                            ? scheduleMap.get(task.schedule_item_id)
+                          const parentScope = task.scope_item_id
+                            ? scopeMap.get(task.scope_item_id)
                             : null;
                           return (
                             <div key={task.id} className="px-2.5 py-2">
@@ -698,9 +644,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                   <span className="font-mono-tabular rounded bg-white px-1.5 py-0.5 font-bold text-[#111a16] dark:bg-[#1e293b] dark:text-slate-200">
                                     {proj?.short_code ?? '—'}
                                   </span>
-                                  {parentSched && (
+                                  {parentScope && (
                                     <span className="truncate font-medium">
-                                      · {parentSched.title}
+                                      · {parentScope.title}
                                     </span>
                                   )}
                                 </div>
@@ -796,80 +742,6 @@ const ProjectEditorRow: React.FC<ProjectEditorRowProps> = ({
           type="button"
           onClick={onDelete}
           aria-label={`Delete project ${name}`}
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#d1dad5] text-[#42524a] hover:border-red-400 hover:text-[#dc2626] dark:border-[#334155] dark:text-slate-500"
-        >
-          <Trash2 className="h-4 w-4" />
-        </button>
-      )}
-    </div>
-  );
-};
-
-interface TradeEditorRowProps {
-  id: string;
-  name: string;
-  color: string;
-  canDelete: boolean;
-  onSave: (name: string, color: string) => void;
-  onDelete: () => void;
-}
-
-const TradeEditorRow: React.FC<TradeEditorRowProps> = ({
-  name,
-  color,
-  canDelete,
-  onSave,
-  onDelete,
-}) => {
-  const [nameVal, setNameVal] = useState(name);
-  const [colorVal, setColorVal] = useState(color);
-  const dirty = nameVal.trim() !== name || colorVal !== color;
-
-  React.useEffect(() => {
-    setNameVal(name);
-    setColorVal(color);
-  }, [name, color]);
-
-  return (
-    <div className="flex items-center gap-1.5">
-      <input
-        type="color"
-        value={colorVal}
-        onChange={(e) => {
-          setColorVal(e.target.value);
-          onSave(nameVal || name, e.target.value);
-        }}
-        aria-label={`Color for ${name}`}
-        className="h-10 w-10 shrink-0 cursor-pointer rounded-lg border border-[#d1dad5] bg-transparent p-0.5 dark:border-[#334155]"
-      />
-      <input
-        type="text"
-        value={nameVal}
-        onChange={(e) => setNameVal(e.target.value)}
-        aria-label="Trade name"
-        className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-[#d1dad5] bg-[#f2f5f3] px-2.5 text-[14px] font-medium text-[#111a16] focus:border-[#80ad95] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
-      />
-      <span
-        style={{ backgroundColor: colorVal }}
-        className="hidden shrink-0 rounded px-2 py-1 text-[11px] font-bold text-white sm:inline-block"
-      >
-        Bubble
-      </span>
-      {dirty && (
-        <button
-          type="button"
-          onClick={() => onSave(nameVal, colorVal)}
-          aria-label="Save trade"
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#80ad95] text-[#0c1d14] hover:bg-[#6d9b83]"
-        >
-          <Check className="h-4 w-4 stroke-[2.5]" />
-        </button>
-      )}
-      {canDelete && (
-        <button
-          type="button"
-          onClick={onDelete}
-          aria-label={`Delete trade ${name}`}
           className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#d1dad5] text-[#42524a] hover:border-red-400 hover:text-[#dc2626] dark:border-[#334155] dark:text-slate-500"
         >
           <Trash2 className="h-4 w-4" />

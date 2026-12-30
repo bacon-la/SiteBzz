@@ -21,8 +21,9 @@ import { DocsTab } from './components/DocsTab';
 import { NextTab } from './components/NextTab';
 import { QuickAddModal, QuickAddMode, TaskBucketChoice } from './components/QuickAddModal';
 import { RadarTab } from './components/RadarTab';
-import { ScheduleItemDrawer } from './components/ScheduleItemDrawer';
+import { ScheduleGroupPage } from './components/ScheduleGroupPage';
 import { ScheduleTab } from './components/ScheduleTab';
+import { ScopeItemPage } from './components/ScopeItemPage';
 import { SettingsModal } from './components/SettingsModal';
 import { WaitingTab } from './components/WaitingTab';
 import { StoreProvider, useStore } from './context/StoreContext';
@@ -33,14 +34,12 @@ import {
   ProjectDocument,
   ScheduleItem,
   ScheduleSubView,
+  ScopeItem,
   SortTabKey,
   TaskItem,
 } from './types';
 import { getTodayString } from './utils/dates';
-import {
-  evaluateScheduleDependencies,
-  getScheduleTaskQueue,
-} from './utils/dependencies';
+import { getScopeTaskQueue } from './utils/dependencies';
 
 const CircularSawLogo: React.FC<{ className?: string }> = ({ className = 'h-7 w-7' }) => (
   <svg
@@ -104,11 +103,26 @@ const CircularSawLogo: React.FC<{ className?: string }> = ({ className = 'h-7 w-
   </svg>
 );
 
+type FullPageEditorState =
+  | {
+      kind: 'scope';
+      mode: 'new';
+      presetDate?: string | null;
+      presetGroupId?: string | null;
+      presetProjectId?: string | null;
+    }
+  | { kind: 'scope'; mode: 'edit'; itemId: string }
+  | { kind: 'group'; mode: 'new'; presetProjectId?: string | null }
+  | { kind: 'group'; mode: 'edit'; groupId: string }
+  | null;
+
 function SiteBzzShell() {
   const {
     projects,
     trades,
+    subcontractors,
     scheduleItems,
+    scopeItems,
     tasks,
     documents,
     sortPrefs,
@@ -125,14 +139,15 @@ function SiteBzzShell() {
   const [tradeFilter, setTradeFilter] = useState<string>('ALL');
   const [locationFilter, setLocationFilter] = useState<LocationFilter>('all');
 
-  // Schedule Item Drawer state
-  const [drawerScheduleId, setDrawerScheduleId] = useState<string | null>(null);
+  // Full-Page Scope Item or Schedule Group Editor state
+  const [editorState, setEditorState] = useState<FullPageEditorState>(null);
 
   // Quick Add / Task Edit Modal state
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
-  const [quickAddDefaultMode, setQuickAddDefaultMode] = useState<QuickAddMode>('task');
-  const [quickAddPresetDate, setQuickAddPresetDate] = useState<string | null>(null);
+  const [quickAddScopeId, setQuickAddScopeId] = useState<string | null>(null);
+  const [quickAddBucketOverride, setQuickAddBucketOverride] =
+    useState<TaskBucketChoice | null>(null);
 
   // Doc Modal state
   const [docModalOpen, setDocModalOpen] = useState(false);
@@ -159,33 +174,51 @@ function SiteBzzShell() {
 
   const projectMap = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
   const tradeMap = useMemo(() => new Map(trades.map((t) => [t.id, t])), [trades]);
-  const scheduleMap = useMemo(
-    () => new Map(scheduleItems.map((s) => [s.id, s])),
+  const subcontractorMap = useMemo(
+    () => new Map(subcontractors.map((s) => [s.id, s])),
+    [subcontractors]
+  );
+  const scheduleGroupMap = useMemo(
+    () => new Map(scheduleItems.map((g) => [g.id, g])),
     [scheduleItems]
   );
+  const scopeMap = useMemo(
+    () => new Map(scopeItems.map((s) => [s.id, s])),
+    [scopeItems]
+  );
 
-  const docCountByScheduleItem = useMemo(() => {
-    const counts = new Map<string, number>();
+  const { docCountByScopeItem, docCountByScheduleGroup } = useMemo(() => {
+    const scopeCounts = new Map<string, number>();
+    const groupCounts = new Map<string, number>();
     for (const doc of documents) {
+      if (doc.scope_item_id) {
+        scopeCounts.set(doc.scope_item_id, (scopeCounts.get(doc.scope_item_id) ?? 0) + 1);
+      }
       if (doc.schedule_item_id) {
-        counts.set(doc.schedule_item_id, (counts.get(doc.schedule_item_id) ?? 0) + 1);
+        groupCounts.set(
+          doc.schedule_item_id,
+          (groupCounts.get(doc.schedule_item_id) ?? 0) + 1
+        );
       }
     }
-    return counts;
+    return {
+      docCountByScopeItem: scopeCounts,
+      docCountByScheduleGroup: groupCounts,
+    };
   }, [documents]);
 
-  // Globally filtered schedule items
-  const filteredScheduleItems = useMemo(() => {
-    return scheduleItems.filter((item) => {
+  // Globally filtered scope items
+  const filteredScopeItems = useMemo(() => {
+    return scopeItems.filter((item) => {
       if (projectFilter !== 'ALL' && item.project_id !== projectFilter) return false;
       if (tradeFilter !== 'ALL' && item.trade_id !== tradeFilter) return false;
       return true;
     });
-  }, [scheduleItems, projectFilter, tradeFilter]);
+  }, [scopeItems, projectFilter, tradeFilter]);
 
-  const openFilteredScheduleItems = useMemo(
-    () => filteredScheduleItems.filter((s) => s.status === 'open'),
-    [filteredScheduleItems]
+  const openFilteredScopeItems = useMemo(
+    () => filteredScopeItems.filter((s) => s.status !== 'done'),
+    [filteredScopeItems]
   );
 
   // Globally filtered radar tasks
@@ -193,12 +226,12 @@ function SiteBzzShell() {
     return tasks.filter((t) => {
       if (t.status !== 'radar') return false;
       if (projectFilter !== 'ALL' && t.project_id !== projectFilter) return false;
-      const parentSched = t.schedule_item_id ? scheduleMap.get(t.schedule_item_id) : null;
-      const resolvedTradeId = parentSched?.trade_id ?? t.trade_id ?? null;
+      const parentScope = t.scope_item_id ? scopeMap.get(t.scope_item_id) : null;
+      const resolvedTradeId = parentScope?.trade_id ?? t.trade_id ?? null;
       if (tradeFilter !== 'ALL' && resolvedTradeId !== tradeFilter) return false;
       return true;
     });
-  }, [tasks, projectFilter, tradeFilter, scheduleMap]);
+  }, [tasks, projectFilter, tradeFilter, scopeMap]);
 
   // Globally filtered documents
   const filteredDocs = useMemo(() => {
@@ -209,37 +242,37 @@ function SiteBzzShell() {
     });
   }, [documents, projectFilter, tradeFilter]);
 
-  // Live Next, Waiting, and per-tab Location counts (Site / Office)
+  // Live Next (strictly mini-tasks ONLY), Waiting, and per-tab Location counts
   const { nextCount, waitingCount, tabLocationCounts } = useMemo(() => {
     const today = getTodayString();
     const nextCounts = { all: 0, site: 0, office: 0 };
     const waitingCounts = { all: 0, site: 0, office: 0 };
 
-    const addTaskLoc = (bucket: { all: number; site: number; office: number }, task: TaskItem) => {
+    const addTaskLoc = (
+      bucket: { all: number; site: number; office: number },
+      task: TaskItem
+    ) => {
       bucket.all++;
       if (task.location_tag === 'site') bucket.site++;
       else if (task.location_tag === 'office') bucket.office++;
     };
 
-    for (const sched of openFilteredScheduleItems) {
-      const queue = getScheduleTaskQueue(sched.id, tasks);
+    for (const scope of openFilteredScopeItems) {
+      const queue = getScopeTaskQueue(scope.id, tasks);
       if (queue.activeTask) {
         if (queue.activeTask.waiting_on) {
           addTaskLoc(waitingCounts, queue.activeTask);
-        } else if (!queue.activeTask.follow_up_date || queue.activeTask.follow_up_date <= today) {
+        } else if (
+          !queue.activeTask.follow_up_date ||
+          queue.activeTask.follow_up_date <= today
+        ) {
           addTaskLoc(nextCounts, queue.activeTask);
-        }
-      } else if (sched.owner_type === 'me') {
-        const depEval = evaluateScheduleDependencies(sched, scheduleItems);
-        if (depEval.isReady) {
-          nextCounts.all++;
-          nextCounts.site++; // ME-owned Ready-to-Do field work counts as SITE
         }
       }
     }
 
     for (const task of tasks) {
-      if (task.schedule_item_id !== null || task.status !== 'open') continue;
+      if (task.scope_item_id !== null || task.status !== 'open') continue;
       if (projectFilter !== 'ALL' && task.project_id !== projectFilter) continue;
       if (tradeFilter !== 'ALL' && task.trade_id !== tradeFilter) continue;
 
@@ -265,8 +298,7 @@ function SiteBzzShell() {
       },
     };
   }, [
-    openFilteredScheduleItems,
-    scheduleItems,
+    openFilteredScopeItems,
     tasks,
     filteredRadarTasks,
     projectFilter,
@@ -275,9 +307,9 @@ function SiteBzzShell() {
 
   const doneCount = useMemo(
     () =>
-      scheduleItems.filter((s) => s.status === 'done').length +
+      scopeItems.filter((s) => s.status === 'done').length +
       tasks.filter((t) => t.status === 'done').length,
-    [scheduleItems, tasks]
+    [scopeItems, tasks]
   );
 
   const activeSortTab: SortTabKey | null =
@@ -293,23 +325,57 @@ function SiteBzzShell() {
   const activeSortMode = activeSortTab ? sortPrefs[activeSortTab] : 'auto';
 
   const openQuickAdd = (mode?: QuickAddMode, presetDate?: string) => {
+    if (mode === 'group') {
+      setQuickAddOpen(false);
+      setEditorState({ kind: 'group', mode: 'new' });
+      return;
+    }
+    const wantsScope =
+      mode === 'scope' || Boolean(presetDate) || (!mode && activeTab === 'Schedule');
+    if (wantsScope) {
+      setQuickAddOpen(false);
+      setEditorState({
+        kind: 'scope',
+        mode: 'new',
+        presetDate: presetDate ?? null,
+      });
+      return;
+    }
     setEditingTask(null);
-    setQuickAddPresetDate(presetDate ?? null);
-    setQuickAddDefaultMode(
-      mode ?? (presetDate || activeTab === 'Schedule' ? 'schedule' : 'task')
-    );
+    setQuickAddScopeId(null);
+    setQuickAddBucketOverride(null);
+    setQuickAddOpen(true);
+  };
+
+  const openAddTaskForScope = (scope: ScopeItem) => {
+    setEditingTask(null);
+    setQuickAddScopeId(scope.id);
+    setQuickAddBucketOverride('next');
     setQuickAddOpen(true);
   };
 
   const openEditTask = (task: TaskItem) => {
     setEditingTask(task);
-    setQuickAddPresetDate(null);
-    setQuickAddDefaultMode('task');
+    setQuickAddScopeId(null);
+    setQuickAddBucketOverride(null);
     setQuickAddOpen(true);
   };
 
-  const openScheduleDrawer = (item: ScheduleItem) => {
-    setDrawerScheduleId(item.id);
+  const openScopeEditor = (item: ScopeItem) => {
+    setEditorState({ kind: 'scope', mode: 'edit', itemId: item.id });
+  };
+
+  const openGroupEditor = (group: ScheduleItem) => {
+    setEditorState({ kind: 'group', mode: 'edit', groupId: group.id });
+  };
+
+  const openNewScopeInGroup = (group: ScheduleItem) => {
+    setEditorState({
+      kind: 'scope',
+      mode: 'new',
+      presetGroupId: group.id,
+      presetProjectId: group.project_id,
+    });
   };
 
   const openNewDocModal = () => {
@@ -328,7 +394,8 @@ function SiteBzzShell() {
   };
 
   const defaultTaskBucket: TaskBucketChoice =
-    activeTab === 'Waiting' ? 'waiting' : activeTab === 'Radar' ? 'radar' : 'next';
+    quickAddBucketOverride ??
+    (activeTab === 'Waiting' ? 'waiting' : activeTab === 'Radar' ? 'radar' : 'next');
 
   const navItems: {
     id: MainTab;
@@ -349,7 +416,7 @@ function SiteBzzShell() {
     {
       id: 'Schedule',
       label: 'Schedule',
-      count: openFilteredScheduleItems.length,
+      count: openFilteredScopeItems.length,
       showMobileBadge: false,
       icon: CalendarRange,
     },
@@ -699,8 +766,7 @@ function SiteBzzShell() {
 
           {activeTab === 'Next' && (
             <NextTab
-              filteredScheduleItems={filteredScheduleItems}
-              allScheduleItems={scheduleItems}
+              filteredScopeItems={filteredScopeItems}
               allTasks={tasks}
               projectFilter={projectFilter}
               tradeFilter={tradeFilter}
@@ -708,15 +774,18 @@ function SiteBzzShell() {
               sortMode={sortPrefs.next}
               projectMap={projectMap}
               tradeMap={tradeMap}
-              onOpenScheduleDrawer={openScheduleDrawer}
+              scheduleGroupMap={scheduleGroupMap}
+              onOpenScopeItem={openScopeEditor}
+              onOpenScheduleGroup={openGroupEditor}
               onEditTask={openEditTask}
               onAddNew={() => openQuickAdd('task')}
+              onAddTaskForScope={openAddTaskForScope}
             />
           )}
 
           {activeTab === 'Waiting' && (
             <WaitingTab
-              filteredScheduleItems={filteredScheduleItems}
+              filteredScopeItems={filteredScopeItems}
               allTasks={tasks}
               projectFilter={projectFilter}
               tradeFilter={tradeFilter}
@@ -724,7 +793,9 @@ function SiteBzzShell() {
               sortMode={sortPrefs.waiting}
               projectMap={projectMap}
               tradeMap={tradeMap}
-              onOpenScheduleDrawer={openScheduleDrawer}
+              scheduleGroupMap={scheduleGroupMap}
+              onOpenScopeItem={openScopeEditor}
+              onOpenScheduleGroup={openGroupEditor}
               onEditTask={openEditTask}
               onAddNew={() => openQuickAdd('task')}
             />
@@ -735,36 +806,44 @@ function SiteBzzShell() {
               radarTasks={filteredRadarTasks}
               locationFilter={locationFilter}
               sortMode={sortPrefs.radar}
-              scheduleMap={scheduleMap}
+              scopeMap={scopeMap}
+              scheduleGroupMap={scheduleGroupMap}
               projectMap={projectMap}
               tradeMap={tradeMap}
-              onOpenScheduleDrawer={openScheduleDrawer}
+              onOpenScopeItem={openScopeEditor}
+              onOpenScheduleGroup={openGroupEditor}
               onEditTask={openEditTask}
               onAddNew={() => openQuickAdd('task')}
-              onConvertedToSchedule={(newItem) => {
+              onConvertedToScope={(newScope) => {
                 setActiveTab('Schedule');
                 setScheduleSubView('sequence');
-                setDrawerScheduleId(newItem.id);
+                setEditorState({ kind: 'scope', mode: 'edit', itemId: newScope.id });
               }}
             />
           )}
 
           {activeTab === 'Schedule' && (
             <ScheduleTab
-              items={openFilteredScheduleItems}
-              allScheduleItems={scheduleItems}
+              scheduleGroups={scheduleItems}
+              filteredScopeItems={openFilteredScopeItems}
+              allScopeItems={scopeItems}
               allTasks={tasks}
-              docCountByScheduleItem={docCountByScheduleItem}
+              docCountByScopeItem={docCountByScopeItem}
+              docCountByScheduleGroup={docCountByScheduleGroup}
               projects={projects}
               trades={trades}
               projectFilter={projectFilter}
               tradeFilter={tradeFilter}
               projectMap={projectMap}
               tradeMap={tradeMap}
+              subcontractorMap={subcontractorMap}
+              scheduleGroupMap={scheduleGroupMap}
               subView={scheduleSubView}
               onChangeSubView={setScheduleSubView}
-              onOpenScheduleDrawer={openScheduleDrawer}
-              onAddNewWithDate={(presetDate) => openQuickAdd('schedule', presetDate)}
+              onOpenScopeItem={openScopeEditor}
+              onOpenScheduleGroup={openGroupEditor}
+              onAddNewScopeWithDate={(presetDate) => openQuickAdd('scope', presetDate)}
+              onAddScopeInGroup={openNewScopeInGroup}
             />
           )}
 
@@ -776,10 +855,12 @@ function SiteBzzShell() {
               onChangeTradeFilter={setTradeFilter}
               projectMap={projectMap}
               tradeMap={tradeMap}
-              scheduleMap={scheduleMap}
+              scheduleGroupMap={scheduleGroupMap}
+              scopeMap={scopeMap}
               onAddDoc={openNewDocModal}
               onEditDoc={openEditDocModal}
-              onOpenLinkedScheduleItem={openScheduleDrawer}
+              onOpenLinkedScheduleGroup={openGroupEditor}
+              onOpenLinkedScopeItem={openScopeEditor}
             />
           )}
         </main>
@@ -834,7 +915,7 @@ function SiteBzzShell() {
       {toast && (
         <div
           role="status"
-          className="fixed bottom-16 left-1/2 z-50 flex w-[calc(100%-1.25rem)] max-w-md -translate-x-1/2 items-center justify-between gap-2 rounded-lg border border-[#334155] bg-[#111a16] px-3.5 py-2.5 text-[14px] text-white shadow-xl lg:bottom-5 dark:bg-[#1e293b]"
+          className="fixed bottom-16 left-1/2 z-[70] flex w-[calc(100%-1.25rem)] max-w-md -translate-x-1/2 items-center justify-between gap-2 rounded-lg border border-[#334155] bg-[#111a16] px-3.5 py-2.5 text-[14px] text-white shadow-xl lg:bottom-5 dark:bg-[#1e293b]"
         >
           <span className="truncate font-medium">{toast.message}</span>
           <div className="flex shrink-0 items-center gap-2">
@@ -862,23 +943,85 @@ function SiteBzzShell() {
         </div>
       )}
 
-      {/* SCHEDULE ITEM DRAWER (Scope + Task Queue + Linked Docs) */}
-      <ScheduleItemDrawer
-        scheduleItemId={drawerScheduleId}
-        onClose={() => setDrawerScheduleId(null)}
-      />
+      {/* FULL-PAGE SCOPE ITEM EDITOR (New & Edit) */}
+      {editorState?.kind === 'scope' && (
+        <ScopeItemPage
+          mode={editorState.mode}
+          scopeItemId={editorState.mode === 'edit' ? editorState.itemId : null}
+          defaultProjectId={
+            editorState.mode === 'new' && editorState.presetProjectId
+              ? editorState.presetProjectId
+              : projectFilter !== 'ALL'
+              ? projectFilter
+              : projects[0]?.id ?? ''
+          }
+          defaultTradeId={tradeFilter !== 'ALL' ? tradeFilter : trades[0]?.id ?? ''}
+          defaultScheduleItemId={
+            editorState.mode === 'new' ? editorState.presetGroupId ?? null : null
+          }
+          defaultStartDate={
+            editorState.mode === 'new' ? editorState.presetDate ?? null : null
+          }
+          onClose={() => setEditorState(null)}
+          onOpenScopeItem={(itemId) =>
+            setEditorState({ kind: 'scope', mode: 'edit', itemId })
+          }
+          onOpenScheduleGroup={(groupId) =>
+            setEditorState({ kind: 'group', mode: 'edit', groupId })
+          }
+          onEditTask={openEditTask}
+        />
+      )}
 
-      {/* QUICK ADD (Task | Schedule Item) + TASK EDIT MODAL */}
+      {/* FULL-PAGE SCHEDULE GROUP EDITOR (New & Edit) */}
+      {editorState?.kind === 'group' && (
+        <ScheduleGroupPage
+          mode={editorState.mode}
+          scheduleGroupId={editorState.mode === 'edit' ? editorState.groupId : null}
+          defaultProjectId={
+            editorState.mode === 'new' && editorState.presetProjectId
+              ? editorState.presetProjectId
+              : projectFilter !== 'ALL'
+              ? projectFilter
+              : projects[0]?.id ?? ''
+          }
+          onClose={() => setEditorState(null)}
+          onOpenScopeItem={(scopeId) =>
+            setEditorState({ kind: 'scope', mode: 'edit', itemId: scopeId })
+          }
+          onCreateNewScopeInGroup={(groupId, projectId) =>
+            setEditorState({
+              kind: 'scope',
+              mode: 'new',
+              presetGroupId: groupId,
+              presetProjectId: projectId,
+            })
+          }
+        />
+      )}
+
+      {/* QUICK ADD (Task -> or handoff to Full-Page Scope/Group) + TASK EDIT MODAL */}
       <QuickAddModal
         isOpen={quickAddOpen}
         editingTask={editingTask}
-        defaultMode={quickAddDefaultMode}
         defaultTaskBucket={defaultTaskBucket}
         defaultLocationTag={locationFilter === 'all' ? null : locationFilter}
         defaultProjectId={projectFilter !== 'ALL' ? projectFilter : projects[0]?.id ?? ''}
         defaultTradeId={tradeFilter !== 'ALL' ? tradeFilter : trades[0]?.id ?? ''}
-        defaultDate={quickAddPresetDate}
-        onClose={() => setQuickAddOpen(false)}
+        defaultScopeItemId={quickAddScopeId}
+        onSwitchToNewScopePage={() => {
+          setQuickAddOpen(false);
+          setEditorState({ kind: 'scope', mode: 'new', presetDate: null });
+        }}
+        onSwitchToNewGroupPage={() => {
+          setQuickAddOpen(false);
+          setEditorState({ kind: 'group', mode: 'new' });
+        }}
+        onClose={() => {
+          setQuickAddOpen(false);
+          setQuickAddScopeId(null);
+          setQuickAddBucketOverride(null);
+        }}
       />
 
       {/* DOC ADD / EDIT MODAL */}

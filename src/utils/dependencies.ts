@@ -1,18 +1,44 @@
 import {
   DependencyEvaluation,
-  ScheduleItem,
-  ScheduleQueueSummary,
+  ScopeItem,
+  ScopeQueueSummary,
   TaskItem,
 } from '../types';
 import { formatShortDate, getEstimatedEndDate } from './dates';
 
 /**
- * Evaluates schedule_item predecessor readiness and business-day schedule conflicts.
+ * Formats a scope item title with "(in progress)" suffix when active.
+ */
+export function formatScopeTitleWithStatus(item: ScopeItem): string {
+  return item.status === 'in_progress' ? `${item.title} (in progress)` : item.title;
+}
+
+/**
+ * Returns all downstream non-done scope items whose depends_on includes `scopeId`.
+ */
+export function getBlockingScopeItems(
+  scopeId: string,
+  allScopeItems: ScopeItem[]
+): ScopeItem[] {
+  return allScopeItems
+    .filter(
+      (candidate) =>
+        candidate.id !== scopeId &&
+        candidate.status !== 'done' &&
+        Array.isArray(candidate.depends_on) &&
+        candidate.depends_on.includes(scopeId)
+    )
+    .sort((a, b) => a.sort_order - b.sort_order);
+}
+
+/**
+ * Evaluates scope_item predecessor readiness and business-day schedule conflicts.
+ * An `in_progress` predecessor is still not done, so downstream items remain Blocked (N).
  * Never mutates or auto-shifts dates—only computes clear warning flags.
  */
-export function evaluateScheduleDependencies(
-  item: ScheduleItem,
-  allScheduleItems: ScheduleItem[]
+export function evaluateScopeDependencies(
+  item: ScopeItem,
+  allScopeItems: ScopeItem[]
 ): DependencyEvaluation {
   const depIds = Array.isArray(item.depends_on) ? item.depends_on : [];
   if (depIds.length === 0) {
@@ -27,12 +53,12 @@ export function evaluateScheduleDependencies(
     };
   }
 
-  const itemMap = new Map<string, ScheduleItem>();
-  for (const candidate of allScheduleItems) {
+  const itemMap = new Map<string, ScopeItem>();
+  for (const candidate of allScopeItems) {
     itemMap.set(candidate.id, candidate);
   }
 
-  const resolvedDeps: ScheduleItem[] = [];
+  const resolvedDeps: ScopeItem[] = [];
   for (const depId of depIds) {
     if (depId === item.id) continue;
     const found = itemMap.get(depId);
@@ -62,9 +88,10 @@ export function evaluateScheduleDependencies(
 
   if (item.stage === 'scheduled' && item.start_date && openBlockers.length > 0) {
     for (const blocker of openBlockers) {
+      const label = formatScopeTitleWithStatus(blocker);
       if (blocker.stage !== 'scheduled' || !blocker.start_date) {
         conflictReasons.push(
-          `Starts ${formatShortDate(item.start_date)}, while predecessor "${blocker.title}" is still unscheduled.`
+          `Starts ${formatShortDate(item.start_date)}, while predecessor "${label}" is still unscheduled.`
         );
       } else {
         const blockerEnd =
@@ -76,7 +103,7 @@ export function evaluateScheduleDependencies(
 
         if (startsBeforeFinish) {
           conflictReasons.push(
-            `Starts ${formatShortDate(item.start_date)}, before predecessor "${blocker.title}" finishes (${formatShortDate(blockerEnd)}).`
+            `Starts ${formatShortDate(item.start_date)}, before predecessor "${label}" finishes (${formatShortDate(blockerEnd)}).`
           );
         }
       }
@@ -95,14 +122,14 @@ export function evaluateScheduleDependencies(
 }
 
 /**
- * Summarizes the ordered child task queue for a given schedule_item.
+ * Summarizes the ordered child task queue for a given scope_item.
  */
-export function getScheduleTaskQueue(
-  scheduleItemId: string,
+export function getScopeTaskQueue(
+  scopeItemId: string,
   allTasks: TaskItem[]
-): ScheduleQueueSummary {
+): ScopeQueueSummary {
   const allChildTasks = allTasks
-    .filter((t) => t.schedule_item_id === scheduleItemId)
+    .filter((t) => t.scope_item_id === scopeItemId)
     .sort((a, b) => {
       if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
       return (a.created_at ?? '').localeCompare(b.created_at ?? '');

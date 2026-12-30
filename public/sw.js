@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sitebzz-v6';
+const CACHE_NAME = 'sitebzz-v8';
 const APP_SHELL_URLS = ['./', './index.html', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', (event) => {
