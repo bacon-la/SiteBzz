@@ -124,6 +124,7 @@ interface StoreContextValue {
   hasPreV8Backup: boolean;
   getPreV8BackupRaw: () => string | null;
   dismissToast: () => void;
+  showToast: (message: string, undoLabel?: string, onUndo?: () => void) => void;
   setTheme: (mode: ThemeMode) => void;
   setSortPref: (tab: SortTabKey, mode: SortMode) => void;
 
@@ -2635,6 +2636,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     hasPreV8Backup,
     getPreV8BackupRaw,
     dismissToast,
+    showToast,
     setTheme,
     setSortPref,
     addScheduleGroup,

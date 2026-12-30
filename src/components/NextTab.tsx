@@ -6,7 +6,6 @@ import {
   ArrowUp,
   Calendar,
   Check,
-  CheckCircle2,
   ChevronDown,
   ChevronRight,
   Clock,
@@ -246,34 +245,23 @@ export const NextTab: React.FC<NextTabProps> = ({
                 return (
                   <div
                     key={task.id}
-                    className="px-2.5 py-2 transition-colors hover:bg-[#f2f5f3]/60 dark:hover:bg-[#0f172a]/40"
+                    className="px-2 py-2 transition-colors hover:bg-[#f2f5f3]/60 dark:hover:bg-[#0f172a]/40"
                   >
                     <div className="flex items-start gap-1.5">
-                      {/* Left Edge: Compact Stacked Up/Down Reorder Controls */}
-                      <div className="flex shrink-0 flex-col gap-0.5 pt-1">
-                        <button
-                          type="button"
-                          disabled={idx === 0}
-                          onClick={() =>
-                            reorderTaskInTab('next', task.id, 'up', visibleTaskIds)
-                          }
-                          aria-label={`Move "${task.title}" up`}
-                          className="flex h-5 w-6 items-center justify-center rounded border border-[#d1dad5] bg-[#f2f5f3] text-[#42524a] hover:border-[#80ad95] hover:text-[#111a16] disabled:opacity-25 dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#94a3b8] dark:hover:text-white"
-                        >
-                          <ArrowUp className="h-3 w-3" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={idx === activeRows.length - 1}
-                          onClick={() =>
-                            reorderTaskInTab('next', task.id, 'down', visibleTaskIds)
-                          }
-                          aria-label={`Move "${task.title}" down`}
-                          className="flex h-5 w-6 items-center justify-center rounded border border-[#d1dad5] bg-[#f2f5f3] text-[#42524a] hover:border-[#80ad95] hover:text-[#111a16] disabled:opacity-25 dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#94a3b8] dark:hover:text-white"
-                        >
-                          <ArrowDown className="h-3 w-3" />
-                        </button>
-                      </div>
+                      {/* Left Edge: 40x40 Check-Circle Completion Target */}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          completeTask(task.id);
+                        }}
+                        aria-label={`Complete "${task.title}"`}
+                        className="group/chk flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full transition-colors hover:bg-[#80ad95]/15 active:scale-95"
+                      >
+                        <span className="flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#80ad95] bg-white text-transparent transition-colors group-hover/chk:bg-[#80ad95] group-hover/chk:text-[#0c1d14] dark:bg-[#0f172a]">
+                          <Check className="h-3.5 w-3.5 stroke-[3]" />
+                        </span>
+                      </button>
 
                       {/* Center Content: Compact Parent Breadcrumb -> Task Title -> Metadata */}
                       <div className="min-w-0 flex-1">
@@ -461,15 +449,33 @@ export const NextTab: React.FC<NextTabProps> = ({
                         )}
                       </div>
 
-                      {/* Right Edge: Flush 40x40 Reliable Completion Target */}
-                      <button
-                        type="button"
-                        onClick={() => completeTask(task.id)}
-                        aria-label={`Complete "${task.title}"`}
-                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border-2 border-[#80ad95] bg-[#80ad95]/15 text-[#2e6c4a] transition-colors hover:bg-[#80ad95] hover:text-[#0c1d14] active:scale-95 dark:bg-[#80ad95]/20 dark:text-[#80ad95] dark:hover:bg-[#80ad95] dark:hover:text-[#0c1d14]"
-                      >
-                        <Check className="h-5 w-5 stroke-[2.75]" />
-                      </button>
+                      {/* Right Edge: Stacked Up/Down Reorder Controls */}
+                      <div className="flex min-w-[40px] shrink-0 flex-col gap-0.5 pt-0.5">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            reorderTaskInTab('next', task.id, 'up', visibleTaskIds);
+                          }}
+                          aria-label={`Move "${task.title}" up`}
+                          className="flex h-[22px] w-10 items-center justify-center rounded border border-[#d1dad5] bg-[#f2f5f3] text-[#42524a] transition-colors hover:border-[#80ad95] hover:text-[#111a16] disabled:opacity-25 dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#94a3b8] dark:hover:text-white"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === activeRows.length - 1}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            reorderTaskInTab('next', task.id, 'down', visibleTaskIds);
+                          }}
+                          aria-label={`Move "${task.title}" down`}
+                          className="flex h-[22px] w-10 items-center justify-center rounded border border-[#d1dad5] bg-[#f2f5f3] text-[#42524a] transition-colors hover:border-[#80ad95] hover:text-[#111a16] disabled:opacity-25 dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#94a3b8] dark:hover:text-white"
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
@@ -507,8 +513,23 @@ export const NextTab: React.FC<NextTabProps> = ({
                     const trade = tradeId ? tradeMap.get(tradeId) : undefined;
 
                     return (
-                      <div key={task.id} className="px-2.5 py-2">
-                        <div className="flex items-center justify-between gap-2">
+                      <div key={task.id} className="px-2 py-2">
+                        <div className="flex items-center gap-1.5">
+                          {/* Left Edge: 40x40 Check-Circle */}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              completeTask(task.id);
+                            }}
+                            aria-label={`Complete "${task.title}"`}
+                            className="group/chk flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full transition-colors hover:bg-[#80ad95]/15 active:scale-95"
+                          >
+                            <span className="flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#80ad95] bg-white text-transparent transition-colors group-hover/chk:bg-[#80ad95] group-hover/chk:text-[#0c1d14] dark:bg-[#0f172a]">
+                              <Check className="h-3.5 w-3.5 stroke-[3]" />
+                            </span>
+                          </button>
+
                           <div className="min-w-0 flex-1">
                             <div className="mb-0.5 flex flex-wrap items-center gap-1 text-[11px] font-semibold text-[#42524a] dark:text-[#94a3b8]">
                               <span className="font-mono-tabular font-bold">
@@ -548,22 +569,17 @@ export const NextTab: React.FC<NextTabProps> = ({
                             </div>
                           </div>
 
-                          <div className="flex shrink-0 items-center gap-1.5">
+                          <div className="flex shrink-0 items-center">
                             <button
                               type="button"
-                              onClick={() => snoozeTask(task.id, null)}
-                              className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-[#d1dad5] bg-[#f2f5f3] px-2 text-[12px] font-semibold text-[#111a16] hover:border-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-slate-200"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                snoozeTask(task.id, null);
+                              }}
+                              className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-[#d1dad5] bg-[#f2f5f3] px-2.5 text-[12px] font-semibold text-[#111a16] hover:border-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-slate-200"
                             >
                               <RotateCcw className="h-3.5 w-3.5" />
                               <span>Wake</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => completeTask(task.id)}
-                              aria-label={`Complete "${task.title}"`}
-                              className="flex h-9 w-9 items-center justify-center rounded-md border border-[#d1dad5] bg-white text-[#42524a] hover:border-[#80ad95] hover:bg-[#80ad95] hover:text-[#0c1d14] dark:border-[#334155] dark:bg-[#0f172a]"
-                            >
-                              <Check className="h-4 w-4 stroke-[2.5]" />
                             </button>
                           </div>
                         </div>
@@ -612,8 +628,24 @@ export const NextTab: React.FC<NextTabProps> = ({
                 return (
                   <div
                     key={scope.id}
-                    className="flex items-center justify-between gap-2 border-l-[3px] border-l-[#80ad95] px-2.5 py-2"
+                    className="flex items-center gap-1.5 border-l-[3px] border-l-[#80ad95] px-2 py-2"
                   >
+                    {/* Left Edge: 40x40 Check-Circle */}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        markScopeItemDone(scope.id);
+                      }}
+                      aria-label={`Mark GC scope "${scope.title}" complete`}
+                      title="Mark scope complete"
+                      className="group/chk flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full transition-colors hover:bg-[#80ad95]/15 active:scale-95"
+                    >
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#80ad95] bg-white text-transparent transition-colors group-hover/chk:bg-[#80ad95] group-hover/chk:text-[#0c1d14] dark:bg-[#0f172a]">
+                        <Check className="h-3.5 w-3.5 stroke-[3]" />
+                      </span>
+                    </button>
+
                     <div className="min-w-0 flex-1">
                       <button
                         type="button"
@@ -652,24 +684,18 @@ export const NextTab: React.FC<NextTabProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-1.5">
+                    <div className="flex shrink-0 items-center">
                       <button
                         type="button"
-                        onClick={() => onAddTaskForScope(scope)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onAddTaskForScope(scope);
+                        }}
                         className="inline-flex min-h-[34px] items-center gap-1 rounded-md bg-[#80ad95] px-2.5 text-[12px] font-bold text-[#0c1d14] transition-colors hover:bg-[#6d9b83]"
                         title={`Add a mini-task for "${scope.title}"`}
                       >
                         <Plus className="h-3.5 w-3.5 stroke-[2.75]" />
                         <span>Task</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => markScopeItemDone(scope.id)}
-                        aria-label={`Mark GC scope "${scope.title}" complete`}
-                        title="Mark scope complete"
-                        className="flex h-9 w-9 items-center justify-center rounded-full border border-[#d1dad5] bg-[#f2f5f3] text-[#42524a] transition-colors hover:border-[#80ad95] hover:bg-[#80ad95] hover:text-[#0c1d14] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#94a3b8]"
-                      >
-                        <CheckCircle2 className="h-4 w-4" />
                       </button>
                     </div>
                   </div>

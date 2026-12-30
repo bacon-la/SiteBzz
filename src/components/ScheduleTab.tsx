@@ -425,8 +425,8 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
     return (
       <div
         key={item.id}
-        className={`py-2 pr-2.5 transition-colors ${
-          options.isNested ? 'pl-3 sm:pl-4' : 'pl-2.5'
+        className={`py-2 pr-2 transition-colors ${
+          options.isNested ? 'pl-2 sm:pl-3' : 'pl-2'
         } ${
           depEval.hasConflict
             ? 'border-l-[3px] border-l-amber-500 bg-amber-50/40 dark:bg-amber-500/5'
@@ -437,28 +437,21 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
             : ''
         }`}
       >
-        <div className="flex items-start gap-2">
-          {/* Compact Reorder Controls */}
-          <div className="flex shrink-0 flex-col gap-0.5 pt-0.5">
-            <button
-              type="button"
-              disabled={!options.canMoveUp}
-              onClick={options.onMoveUp}
-              aria-label={`Move "${item.title}" up`}
-              className="flex h-6 w-6 items-center justify-center rounded border border-[#d1dad5] text-[#42524a] transition-colors hover:bg-[#f2f5f3] hover:text-[#111a16] disabled:opacity-25 dark:border-[#334155] dark:text-[#94a3b8] dark:hover:bg-[#0f172a] dark:hover:text-white"
-            >
-              <ArrowUp className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              disabled={!options.canMoveDown}
-              onClick={options.onMoveDown}
-              aria-label={`Move "${item.title}" down`}
-              className="flex h-6 w-6 items-center justify-center rounded border border-[#d1dad5] text-[#42524a] transition-colors hover:bg-[#f2f5f3] hover:text-[#111a16] disabled:opacity-25 dark:border-[#334155] dark:text-[#94a3b8] dark:hover:bg-[#0f172a] dark:hover:text-white"
-            >
-              <ArrowDown className="h-3.5 w-3.5" />
-            </button>
-          </div>
+        <div className="flex items-start gap-1.5">
+          {/* Left Edge: 40x40 Check-Circle Completion Target */}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              markScopeItemDone(item.id);
+            }}
+            aria-label={`Mark "${item.title}" complete`}
+            className="group/chk flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full transition-colors hover:bg-[#80ad95]/15 active:scale-95"
+          >
+            <span className="flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#80ad95] bg-white text-transparent transition-colors group-hover/chk:bg-[#80ad95] group-hover/chk:text-[#0c1d14] dark:bg-[#0f172a]">
+              <Check className="h-3.5 w-3.5 stroke-[3]" />
+            </span>
+          </button>
 
           {/* Main Content */}
           <div className="min-w-0 flex-1">
@@ -587,17 +580,33 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
             </div>
           </div>
 
-          {/* Flush Right Completion Checkbox (40x40 touch target) */}
-          <button
-            type="button"
-            onClick={() => markScopeItemDone(item.id)}
-            aria-label={`Mark "${item.title}" complete`}
-            className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-lg text-[#42524a] transition-colors hover:bg-[#80ad95]/15"
-          >
-            <span className="flex h-6 w-6 items-center justify-center rounded-md border-2 border-[#94a3b8] bg-white text-transparent transition-colors hover:border-[#80ad95] hover:bg-[#80ad95] hover:text-[#0c1d14] dark:border-slate-500 dark:bg-[#0f172a]">
-              <Check className="h-4 w-4 stroke-[3]" />
-            </span>
-          </button>
+          {/* Right Edge: Stacked Up/Down Reorder Controls */}
+          <div className="flex min-w-[40px] shrink-0 flex-col gap-0.5 pt-0.5">
+            <button
+              type="button"
+              disabled={!options.canMoveUp}
+              onClick={(e) => {
+                e.stopPropagation();
+                options.onMoveUp();
+              }}
+              aria-label={`Move "${item.title}" up`}
+              className="flex h-[22px] w-10 items-center justify-center rounded border border-[#d1dad5] bg-[#f2f5f3] text-[#42524a] transition-colors hover:border-[#80ad95] hover:text-[#111a16] disabled:opacity-25 dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#94a3b8] dark:hover:text-white"
+            >
+              <ArrowUp className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              disabled={!options.canMoveDown}
+              onClick={(e) => {
+                e.stopPropagation();
+                options.onMoveDown();
+              }}
+              aria-label={`Move "${item.title}" down`}
+              className="flex h-[22px] w-10 items-center justify-center rounded border border-[#d1dad5] bg-[#f2f5f3] text-[#42524a] transition-colors hover:border-[#80ad95] hover:text-[#111a16] disabled:opacity-25 dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#94a3b8] dark:hover:text-white"
+            >
+              <ArrowDown className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -889,54 +898,21 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
 
                 return (
                   <div key={group.id}>
-                    {/* Collapsible Group Header Row */}
-                    <div className="flex items-center gap-1.5 bg-[#f2f5f3]/80 px-2.5 py-2 dark:bg-[#0f172a]/70">
-                      {/* Top-level Up/Down Reorder Arrows */}
-                      <div className="flex shrink-0 flex-col gap-0.5">
-                        <button
-                          type="button"
-                          disabled={topIdx === 0}
-                          onClick={() =>
-                            reorderTopLevelSequence(
-                              group.id,
-                              'group',
-                              'up',
-                              topLevelOrderEntries
-                            )
-                          }
-                          aria-label={`Move group "${group.title}" up`}
-                          className="flex h-5 w-6 items-center justify-center rounded border border-[#d1dad5] bg-white text-[#42524a] hover:border-[#80ad95] hover:text-[#111a16] disabled:opacity-25 dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8]"
-                        >
-                          <ArrowUp className="h-3 w-3" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={topIdx === topLevelNodes.length - 1}
-                          onClick={() =>
-                            reorderTopLevelSequence(
-                              group.id,
-                              'group',
-                              'down',
-                              topLevelOrderEntries
-                            )
-                          }
-                          aria-label={`Move group "${group.title}" down`}
-                          className="flex h-5 w-6 items-center justify-center rounded border border-[#d1dad5] bg-white text-[#42524a] hover:border-[#80ad95] hover:text-[#111a16] disabled:opacity-25 dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8]"
-                        >
-                          <ArrowDown className="h-3 w-3" />
-                        </button>
-                      </div>
-
-                      {/* Expand / Collapse Chevron */}
+                    {/* Collapsible Group Header Row (Chevron Left, Up/Down Arrows Right, No Check-Circle) */}
+                    <div className="flex items-center gap-1.5 bg-[#f2f5f3]/80 px-2 py-2 dark:bg-[#0f172a]/70">
+                      {/* Left Edge: Expand / Collapse Chevron */}
                       <button
                         type="button"
-                        onClick={() => toggleScheduleGroupCollapsed(group.id)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleScheduleGroupCollapsed(group.id);
+                        }}
                         aria-label={
                           group.is_collapsed
                             ? `Expand group "${group.title}"`
                             : `Collapse group "${group.title}"`
                         }
-                        className="flex h-9 w-8 shrink-0 items-center justify-center rounded-md text-[#42524a] hover:bg-white hover:text-[#111a16] dark:text-[#94a3b8] dark:hover:bg-[#1e293b] dark:hover:text-white"
+                        className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-md text-[#42524a] transition-colors hover:bg-white hover:text-[#111a16] dark:text-[#94a3b8] dark:hover:bg-[#1e293b] dark:hover:text-white"
                       >
                         {group.is_collapsed ? (
                           <ChevronRight className="h-4 w-4" />
@@ -972,7 +948,10 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                       {/* Quick + Scope Icon Button */}
                       <button
                         type="button"
-                        onClick={() => onAddScopeInGroup(group)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onAddScopeInGroup(group);
+                        }}
                         title={`Add scope item inside "${group.title}"`}
                         aria-label={`Add scope item inside "${group.title}"`}
                         className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-md border border-[#80ad95] bg-white px-2 text-[12px] font-bold text-[#2e6c4a] transition-colors hover:bg-[#80ad95] hover:text-[#0c1d14] dark:bg-[#1e293b] dark:text-[#80ad95] dark:hover:bg-[#80ad95] dark:hover:text-[#0c1d14]"
@@ -980,6 +959,44 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                         <Plus className="h-3.5 w-3.5 stroke-[2.75]" />
                         <span className="hidden xs:inline sm:inline">Scope</span>
                       </button>
+
+                      {/* Right Edge: Top-level Up/Down Reorder Arrows */}
+                      <div className="flex min-w-[40px] shrink-0 flex-col gap-0.5">
+                        <button
+                          type="button"
+                          disabled={topIdx === 0}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            reorderTopLevelSequence(
+                              group.id,
+                              'group',
+                              'up',
+                              topLevelOrderEntries
+                            );
+                          }}
+                          aria-label={`Move group "${group.title}" up`}
+                          className="flex h-[22px] w-10 items-center justify-center rounded border border-[#d1dad5] bg-white text-[#42524a] transition-colors hover:border-[#80ad95] hover:text-[#111a16] disabled:opacity-25 dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8] dark:hover:text-white"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={topIdx === topLevelNodes.length - 1}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            reorderTopLevelSequence(
+                              group.id,
+                              'group',
+                              'down',
+                              topLevelOrderEntries
+                            );
+                          }}
+                          aria-label={`Move group "${group.title}" down`}
+                          className="flex h-[22px] w-10 items-center justify-center rounded border border-[#d1dad5] bg-white text-[#42524a] transition-colors hover:border-[#80ad95] hover:text-[#111a16] disabled:opacity-25 dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8] dark:hover:text-white"
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
 
                     {/* Nested Indented Child Scope Rows */}

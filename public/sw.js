@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sitebzz-v8';
+const CACHE_NAME = 'sitebzz-v9';
 const APP_SHELL_URLS = ['./', './index.html', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -49,8 +49,15 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Skip non-http(s), external URLs, and Vite dev-server module paths
+  // Skip non-http(s), Google OAuth / Drive APIs, external URLs, and Vite dev-server module paths
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+  if (
+    url.hostname === 'accounts.google.com' ||
+    url.hostname === 'googleapis.com' ||
+    url.hostname.endsWith('.googleapis.com')
+  ) {
+    return;
+  }
   if (url.origin !== self.location.origin) return;
   if (isViteInternalPath(url)) return;
 

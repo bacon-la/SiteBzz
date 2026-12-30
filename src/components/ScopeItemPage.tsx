@@ -1363,31 +1363,21 @@ export const ScopeItemPage: React.FC<ScopeItemPageProps> = ({
                               : 'border-[#d1dad5] bg-[#f2f5f3] dark:border-[#334155] dark:bg-[#0f172a]'
                           }`}
                         >
-                          <div className="flex items-start gap-2">
-                            <div className="flex shrink-0 flex-col gap-0.5 pt-0.5">
-                              <button
-                                type="button"
-                                disabled={idx === 0}
-                                onClick={() =>
-                                  reorderChildTask(task.id, 'up', openEditTaskIds)
-                                }
-                                aria-label={`Move "${task.title}" up`}
-                                className="flex h-6 w-6 items-center justify-center rounded border border-[#d1dad5] bg-white text-[#42524a] hover:border-[#80ad95] disabled:opacity-25 dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8]"
-                              >
-                                <ArrowUp className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={idx === openEditTasks.length - 1}
-                                onClick={() =>
-                                  reorderChildTask(task.id, 'down', openEditTaskIds)
-                                }
-                                aria-label={`Move "${task.title}" down`}
-                                className="flex h-6 w-6 items-center justify-center rounded border border-[#d1dad5] bg-white text-[#42524a] hover:border-[#80ad95] disabled:opacity-25 dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8]"
-                              >
-                                <ArrowDown className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
+                          <div className="flex items-start gap-1.5">
+                            {/* Left Edge: 40x40 Check-Circle */}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                completeTask(task.id);
+                              }}
+                              aria-label={`Complete task "${task.title}"`}
+                              className="group/chk flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full transition-colors hover:bg-[#80ad95]/15 active:scale-95"
+                            >
+                              <span className="flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#80ad95] bg-white text-transparent transition-colors group-hover/chk:bg-[#80ad95] group-hover/chk:text-[#0c1d14] dark:bg-[#1e293b]">
+                                <Check className="h-3.5 w-3.5 stroke-[3]" />
+                              </span>
+                            </button>
 
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-center gap-1.5">
@@ -1466,14 +1456,33 @@ export const ScopeItemPage: React.FC<ScopeItemPageProps> = ({
                               </div>
                             </div>
 
-                            <button
-                              type="button"
-                              onClick={() => completeTask(task.id)}
-                              aria-label={`Complete task "${task.title}"`}
-                              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border-2 border-[#80ad95] bg-white text-[#2e6c4a] transition-colors hover:bg-[#80ad95] hover:text-[#0c1d14] dark:bg-[#1e293b] dark:text-[#80ad95]"
-                            >
-                              <Check className="h-4 w-4 stroke-[2.75]" />
-                            </button>
+                            {/* Right Edge: Stacked Up/Down Reorder Controls */}
+                            <div className="flex min-w-[40px] shrink-0 flex-col gap-0.5 pt-0.5">
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  reorderChildTask(task.id, 'up', openEditTaskIds);
+                                }}
+                                aria-label={`Move "${task.title}" up`}
+                                className="flex h-[22px] w-10 items-center justify-center rounded border border-[#d1dad5] bg-white text-[#42524a] transition-colors hover:border-[#80ad95] hover:text-[#111a16] disabled:opacity-25 dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8] dark:hover:text-white"
+                              >
+                                <ArrowUp className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === openEditTasks.length - 1}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  reorderChildTask(task.id, 'down', openEditTaskIds);
+                                }}
+                                aria-label={`Move "${task.title}" down`}
+                                className="flex h-[22px] w-10 items-center justify-center rounded border border-[#d1dad5] bg-white text-[#42524a] transition-colors hover:border-[#80ad95] hover:text-[#111a16] disabled:opacity-25 dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8] dark:hover:text-white"
+                              >
+                                <ArrowDown className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
                           </div>
                         </div>
                       );
@@ -1527,26 +1536,13 @@ export const ScopeItemPage: React.FC<ScopeItemPageProps> = ({
                               : 'border-[#d1dad5] bg-[#f2f5f3] dark:border-[#334155] dark:bg-[#0f172a]'
                           }`}
                         >
-                          <div className="flex items-start gap-2">
-                            <div className="flex shrink-0 flex-col gap-0.5 pt-0.5">
-                              <button
-                                type="button"
-                                disabled={idx === 0}
-                                onClick={() => moveDraftTask(idx, 'up')}
-                                aria-label={`Move "${task.title}" up`}
-                                className="flex h-6 w-6 items-center justify-center rounded border border-[#d1dad5] bg-white text-[#42524a] hover:border-[#80ad95] disabled:opacity-25 dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8]"
-                              >
-                                <ArrowUp className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={idx === draftTasks.length - 1}
-                                onClick={() => moveDraftTask(idx, 'down')}
-                                aria-label={`Move "${task.title}" down`}
-                                className="flex h-6 w-6 items-center justify-center rounded border border-[#d1dad5] bg-white text-[#42524a] hover:border-[#80ad95] disabled:opacity-25 dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8]"
-                              >
-                                <ArrowDown className="h-3.5 w-3.5" />
-                              </button>
+                          <div className="flex items-start gap-1.5">
+                            {/* Left Edge: Subtle Draft Check-Circle Placeholder for Consistent Alignment */}
+                            <div
+                              aria-hidden="true"
+                              className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center"
+                            >
+                              <span className="h-6 w-6 rounded-full border-2 border-dashed border-[#80ad95]/70 bg-white/70 dark:bg-[#1e293b]/70" />
                             </div>
 
                             <div className="min-w-0 flex-1">
@@ -1599,16 +1595,45 @@ export const ScopeItemPage: React.FC<ScopeItemPageProps> = ({
                               <p className="mt-1 text-[15px] font-semibold leading-snug text-[#111a16] dark:text-[#f8fafc]">
                                 {task.title}
                               </p>
+                              <div className="mt-1 flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => removeDraftTask(task.id)}
+                                  className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#42524a] hover:text-[#dc2626] dark:text-[#94a3b8] dark:hover:text-red-400"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                  Remove
+                                </button>
+                              </div>
                             </div>
 
-                            <button
-                              type="button"
-                              onClick={() => removeDraftTask(task.id)}
-                              aria-label={`Remove drafted task "${task.title}"`}
-                              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[#42524a] hover:bg-red-500/10 hover:text-[#dc2626] dark:text-[#94a3b8] dark:hover:text-red-400"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
+                            {/* Right Edge: Stacked Up/Down Reorder Controls */}
+                            <div className="flex min-w-[40px] shrink-0 flex-col gap-0.5 pt-0.5">
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  moveDraftTask(idx, 'up');
+                                }}
+                                aria-label={`Move "${task.title}" up`}
+                                className="flex h-[22px] w-10 items-center justify-center rounded border border-[#d1dad5] bg-white text-[#42524a] transition-colors hover:border-[#80ad95] hover:text-[#111a16] disabled:opacity-25 dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8] dark:hover:text-white"
+                              >
+                                <ArrowUp className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === draftTasks.length - 1}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  moveDraftTask(idx, 'down');
+                                }}
+                                aria-label={`Move "${task.title}" down`}
+                                className="flex h-[22px] w-10 items-center justify-center rounded border border-[#d1dad5] bg-white text-[#42524a] transition-colors hover:border-[#80ad95] hover:text-[#111a16] disabled:opacity-25 dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8] dark:hover:text-white"
+                              >
+                                <ArrowDown className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
                           </div>
                         </div>
                       );

@@ -602,33 +602,26 @@ export const ScheduleGroupPage: React.FC<ScheduleGroupPageProps> = ({
                   return (
                     <div
                       key={sc.id}
-                      className={`flex items-center gap-2 rounded-lg border p-2 ${
+                      className={`flex items-center gap-1.5 rounded-lg border p-2 ${
                         isInProg
                           ? 'border-[#80ad95] bg-[#80ad95]/10 dark:bg-[#80ad95]/15'
                           : 'border-[#d1dad5] bg-[#f2f5f3] dark:border-[#334155] dark:bg-[#0f172a]'
                       }`}
                     >
-                      {/* Reorder */}
-                      <div className="flex shrink-0 flex-col gap-0.5">
-                        <button
-                          type="button"
-                          disabled={idx === 0}
-                          onClick={() => reorderScopeItem(sc.id, 'up', openScopeIds)}
-                          aria-label={`Move "${sc.title}" up`}
-                          className="flex h-6 w-6 items-center justify-center rounded border border-[#d1dad5] bg-white text-[#42524a] hover:border-[#80ad95] disabled:opacity-25 dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8]"
-                        >
-                          <ArrowUp className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={idx === openLinkedScopes.length - 1}
-                          onClick={() => reorderScopeItem(sc.id, 'down', openScopeIds)}
-                          aria-label={`Move "${sc.title}" down`}
-                          className="flex h-6 w-6 items-center justify-center rounded border border-[#d1dad5] bg-white text-[#42524a] hover:border-[#80ad95] disabled:opacity-25 dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8]"
-                        >
-                          <ArrowDown className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
+                      {/* Left Edge: 40x40 Check-Circle */}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          markScopeItemDone(sc.id);
+                        }}
+                        aria-label={`Complete "${sc.title}"`}
+                        className="group/chk flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full transition-colors hover:bg-[#80ad95]/15 active:scale-95"
+                      >
+                        <span className="flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#80ad95] bg-white text-transparent transition-colors group-hover/chk:bg-[#80ad95] group-hover/chk:text-[#0c1d14] dark:bg-[#1e293b]">
+                          <Check className="h-3.5 w-3.5 stroke-[3]" />
+                        </span>
+                      </button>
 
                       {/* Scope info — tap to open Scope Editor */}
                       <button
@@ -678,7 +671,10 @@ export const ScheduleGroupPage: React.FC<ScheduleGroupPageProps> = ({
                       {/* Unlink from group */}
                       <button
                         type="button"
-                        onClick={() => assignScopeToGroup(sc.id, null)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          assignScopeToGroup(sc.id, null);
+                        }}
                         title="Remove from group (keep as standalone)"
                         aria-label={`Remove "${sc.title}" from group`}
                         className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[#42524a] hover:bg-white hover:text-[#111a16] dark:text-[#94a3b8] dark:hover:bg-[#1e293b] dark:hover:text-white"
@@ -686,15 +682,33 @@ export const ScheduleGroupPage: React.FC<ScheduleGroupPageProps> = ({
                         <Unlink className="h-4 w-4" />
                       </button>
 
-                      {/* Complete */}
-                      <button
-                        type="button"
-                        onClick={() => markScopeItemDone(sc.id)}
-                        aria-label={`Complete "${sc.title}"`}
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-2 border-[#80ad95] bg-white text-[#2e6c4a] hover:bg-[#80ad95] hover:text-[#0c1d14] dark:bg-[#1e293b] dark:text-[#80ad95]"
-                      >
-                        <Check className="h-4 w-4 stroke-[2.75]" />
-                      </button>
+                      {/* Right Edge: Stacked Up/Down Reorder Controls */}
+                      <div className="flex min-w-[40px] shrink-0 flex-col gap-0.5">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            reorderScopeItem(sc.id, 'up', openScopeIds);
+                          }}
+                          aria-label={`Move "${sc.title}" up`}
+                          className="flex h-[22px] w-10 items-center justify-center rounded border border-[#d1dad5] bg-white text-[#42524a] transition-colors hover:border-[#80ad95] hover:text-[#111a16] disabled:opacity-25 dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8] dark:hover:text-white"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === openLinkedScopes.length - 1}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            reorderScopeItem(sc.id, 'down', openScopeIds);
+                          }}
+                          aria-label={`Move "${sc.title}" down`}
+                          className="flex h-[22px] w-10 items-center justify-center rounded border border-[#d1dad5] bg-white text-[#42524a] transition-colors hover:border-[#80ad95] hover:text-[#111a16] disabled:opacity-25 dark:border-[#334155] dark:bg-[#1e293b] dark:text-[#94a3b8] dark:hover:text-white"
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
                   );
                 })}

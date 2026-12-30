@@ -1,12 +1,20 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Archive,
   Check,
+  ChevronDown,
+  ChevronRight,
+  Cloud,
+  CloudDownload,
+  CloudUpload,
   Download,
   History,
+  Loader2,
   Moon,
   Plus,
   RotateCcw,
+  Share2,
   Smartphone,
   Sun,
   Trash2,
@@ -16,6 +24,24 @@ import {
 import { useStore } from '../context/StoreContext';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { formatDurationLabel, formatShortDate, getTodayString } from '../utils/dates';
+import {
+  DriveBackupFileMeta,
+  GDRIVE_BACKUP_FILENAME,
+  disconnectDrive,
+  downloadDriveBackupContent,
+  findDriveBackupFile,
+  formatBackupDateTime,
+  formatRelativeBackupTime,
+  getLastBackupAt,
+  getStoredDriveClientId,
+  isDriveConnected,
+  requestDriveAccessToken,
+  setLastBackupAt,
+  setStoredDriveClientId,
+  shareOrDownloadBackupFile,
+  triggerJsonDownload,
+  uploadDriveBackup,
+} from '../utils/googleDriveBackup';
 import { TradeSubManagementPanel } from './TradeSubPicker';
 
 interface SettingsModalProps {
@@ -41,6 +67,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     getLegacyBackupRaw,
     hasPreV8Backup,
     getPreV8BackupRaw,
+    showToast,
     setTheme,
     addProject,
     updateProject,
@@ -70,12 +97,33 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [setupError, setSetupError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Backup & Google Drive Sync state
+  const [lastBackupAt, setLastBackupAtState] = useState<string | null>(() => getLastBackupAt());
+  const [sharingBackup, setSharingBackup] = useState(false);
+  const [driveSyncExpanded, setDriveSyncExpanded] = useState(false);
+  const [driveClientId, setDriveClientId] = useState<string>(() => getStoredDriveClientId());
+  const [driveConnected, setDriveConnected] = useState<boolean>(() =>
+    isDriveConnected(getStoredDriveClientId())
+  );
+  const [driveBusy, setDriveBusy] = useState<'connect' | 'backup' | 'restore-check' | 'restore-apply' | null>(null);
+  const [driveError, setDriveError] = useState<string | null>(null);
+  const [pendingDriveRestore, setPendingDriveRestore] = useState<{
+    meta: DriveBackupFileMeta;
+    accessToken: string;
+  } | null>(null);
+
   React.useEffect(() => {
     if (isOpen) {
       setSection(initialSection);
       setConfirmClear(false);
       setImportFeedback(null);
       setSetupError(null);
+      setDriveError(null);
+      setPendingDriveRestore(null);
+      setLastBackupAtState(getLastBackupAt());
+      const storedId = getStoredDriveClientId();
+      setDriveClientId(storedId);
+      setDriveConnected(isDriveConnected(storedId));
       if (!trades.some((t) => t.id === selectedManageTradeId) && trades[0]) {
         setSelectedManageTradeId(trades[0].id);
       }
@@ -113,36 +161,48 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   if (!isOpen) return null;
 
-  const triggerDownload = (content: string, filename: string) => {
-    const blob = new Blob([content], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+  const recordBackupNow = () => {
+    const iso = setLastBackupAt();
+    setLastBackupAtState(iso);
+  };
+
+  const handleShareToDrive = async () => {
+    setSharingBackup(true);
+    setImportFeedback(null);
+    try {
+      const payload = exportJson();
+      const filename = `sitebzz-backup-${getTodayString()}.json`;
+      const outcome = await shareOrDownloadBackupFile(JSON.stringify(payload, null, 2), filename);
+      if (outcome === 'shared') {
+        recordBackupNow();
+        showToast(`Shared ${filename}`);
+      } else if (outcome === 'downloaded') {
+        recordBackupNow();
+        showToast(`Saved ${filename}`);
+      }
+    } finally {
+      setSharingBackup(false);
+    }
   };
 
   const handleExport = () => {
     const payload = exportJson();
-    triggerDownload(
-      JSON.stringify(payload, null, 2),
-      `sitebzz-backup-${getTodayString()}.json`
-    );
+    const filename = `sitebzz-backup-${getTodayString()}.json`;
+    triggerJsonDownload(JSON.stringify(payload, null, 2), filename);
+    recordBackupNow();
+    showToast(`Exported ${filename}`);
   };
 
   const handleDownloadPreV8Backup = () => {
     const raw = getPreV8BackupRaw();
     if (!raw) return;
-    triggerDownload(raw, `sitebzz-pre-v8-backup-${getTodayString()}.json`);
+    triggerJsonDownload(raw, `sitebzz-pre-v8-backup-${getTodayString()}.json`);
   };
 
   const handleDownloadLegacyBackup = () => {
     const raw = getLegacyBackupRaw();
     if (!raw) return;
-    triggerDownload(raw, `sitebzz-legacy-items-backup-${getTodayString()}.json`);
+    triggerJsonDownload(raw, `sitebzz-legacy-items-backup-${getTodayString()}.json`);
   };
 
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -164,6 +224,123 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     };
     reader.readAsText(file);
     e.target.value = '';
+  };
+
+  const handleDriveClientIdChange = (val: string) => {
+    setDriveClientId(val);
+    setStoredDriveClientId(val);
+    setDriveConnected(isDriveConnected(val));
+    setDriveError(null);
+    setPendingDriveRestore(null);
+  };
+
+  const handleDriveConnect = async () => {
+    setDriveError(null);
+    setPendingDriveRestore(null);
+    if (!driveClientId.trim()) {
+      setDriveError('Enter your Google OAuth Client ID before connecting.');
+      return;
+    }
+    setDriveBusy('connect');
+    try {
+      await requestDriveAccessToken(driveClientId, true);
+      setDriveConnected(true);
+      showToast('Connected to Google Drive');
+    } catch (err: unknown) {
+      setDriveConnected(isDriveConnected(driveClientId));
+      setDriveError(err instanceof Error ? err.message : 'Could not connect to Google Drive.');
+    } finally {
+      setDriveBusy(null);
+    }
+  };
+
+  const handleDriveDisconnect = () => {
+    disconnectDrive();
+    setDriveConnected(false);
+    setPendingDriveRestore(null);
+    setDriveError(null);
+    showToast('Disconnected from Google Drive');
+  };
+
+  const handleDriveBackup = async () => {
+    setDriveError(null);
+    setPendingDriveRestore(null);
+    if (!driveClientId.trim()) {
+      setDriveError('Enter your Google OAuth Client ID first.');
+      return;
+    }
+    setDriveBusy('backup');
+    try {
+      const payload = exportJson();
+      await uploadDriveBackup(driveClientId, JSON.stringify(payload, null, 2));
+      setDriveConnected(true);
+      recordBackupNow();
+      showToast(`Backed up ${GDRIVE_BACKUP_FILENAME} to Drive`);
+    } catch (err: unknown) {
+      setDriveConnected(isDriveConnected(driveClientId));
+      setDriveError(err instanceof Error ? err.message : 'Google Drive backup failed.');
+    } finally {
+      setDriveBusy(null);
+    }
+  };
+
+  const handleDriveRestoreCheck = async () => {
+    setDriveError(null);
+    setPendingDriveRestore(null);
+    if (!driveClientId.trim()) {
+      setDriveError('Enter your Google OAuth Client ID first.');
+      return;
+    }
+    setDriveBusy('restore-check');
+    try {
+      const accessToken = await requestDriveAccessToken(driveClientId);
+      setDriveConnected(true);
+      const found = await findDriveBackupFile(accessToken);
+      if (!found) {
+        setDriveError(
+          `No ${GDRIVE_BACKUP_FILENAME} found in Google Drive for this OAuth Client ID.`
+        );
+        return;
+      }
+      setPendingDriveRestore({ meta: found, accessToken });
+    } catch (err: unknown) {
+      setDriveConnected(isDriveConnected(driveClientId));
+      setDriveError(err instanceof Error ? err.message : 'Could not search Google Drive.');
+    } finally {
+      setDriveBusy(null);
+    }
+  };
+
+  const handleDriveRestoreConfirm = async () => {
+    if (!pendingDriveRestore) return;
+    setDriveError(null);
+    setDriveBusy('restore-apply');
+    try {
+      const rawText = await downloadDriveBackupContent(
+        pendingDriveRestore.accessToken,
+        pendingDriveRestore.meta.id
+      );
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        throw new Error('The Google Drive backup file is not valid JSON.');
+      }
+      const res = importJson(parsed);
+      if (!res.ok) {
+        throw new Error(res.error ?? 'Backup file format is not compatible.');
+      }
+      setPendingDriveRestore(null);
+      setImportFeedback({
+        ok: true,
+        msg: `Restored ${pendingDriveRestore.meta.name} from Google Drive.`,
+      });
+      showToast(`Restored ${pendingDriveRestore.meta.name} from Drive`);
+    } catch (err: unknown) {
+      setDriveError(err instanceof Error ? err.message : 'Could not restore Google Drive backup.');
+    } finally {
+      setDriveBusy(null);
+    }
   };
 
   const handleAddProject = (e: React.FormEvent) => {
@@ -333,20 +510,48 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </section>
               )}
 
-              {/* JSON Backup & Restore */}
+              {/* Backup & Data (Google Drive + JSON) */}
               <section className="border-t border-[#d1dad5] pt-4 dark:border-[#334155]">
-                <h3 className="text-[15px] font-bold text-[#111a16] dark:text-[#f8fafc]">
-                  Offline Backup (JSON)
-                </h3>
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h3 className="text-[15px] font-bold text-[#111a16] dark:text-[#f8fafc]">
+                    Backup &amp; Data
+                  </h3>
+                  <span
+                    className="font-mono-tabular text-[12px] font-semibold text-[#42524a] dark:text-[#94a3b8]"
+                    title={lastBackupAt ? formatBackupDateTime(lastBackupAt) : 'No backup recorded yet'}
+                  >
+                    Last Backup:{' '}
+                    <strong className="text-[#111a16] dark:text-[#f8fafc]">
+                      {formatRelativeBackupTime(lastBackupAt)}
+                    </strong>
+                  </span>
+                </div>
                 <p className="mt-0.5 text-[13px] text-[#42524a] dark:text-[#94a3b8]">
-                  Export projects, trades, subcontractors, schedule groups, scope items, mini-tasks, sort prefs, and document links.
+                  Back up projects, trades, subcontractors, schedule groups, scope items, mini-tasks, sort prefs, and document links.
                 </p>
 
-                <div className="mt-2.5 grid grid-cols-2 gap-2">
+                {/* Option A: Zero-Setup Save / Share to Drive */}
+                <button
+                  type="button"
+                  disabled={sharingBackup}
+                  onClick={() => {
+                    void handleShareToDrive();
+                  }}
+                  className="mt-2.5 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#80ad95] px-3.5 py-2 text-[14px] font-bold text-[#0c1d14] transition-colors hover:bg-[#6d9b83] disabled:opacity-60"
+                >
+                  {sharingBackup ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Share2 className="h-4 w-4 stroke-[2.25]" />
+                  )}
+                  <span>Save / Share to Drive</span>
+                </button>
+
+                <div className="mt-2 grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={handleExport}
-                    className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-lg border border-[#d1dad5] bg-[#f2f5f3] px-3 py-2 text-[14px] font-semibold text-[#111a16] transition-colors hover:bg-[#e8eeea] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc] dark:hover:bg-slate-800"
+                    className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg border border-[#d1dad5] bg-[#f2f5f3] px-3 py-2 text-[13px] font-semibold text-[#111a16] transition-colors hover:bg-[#e8eeea] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc] dark:hover:bg-slate-800"
                   >
                     <Download className="h-4 w-4" />
                     <span>Export JSON</span>
@@ -354,7 +559,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-lg border border-[#d1dad5] bg-[#f2f5f3] px-3 py-2 text-[14px] font-semibold text-[#111a16] transition-colors hover:bg-[#e8eeea] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc] dark:hover:bg-slate-800"
+                    className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg border border-[#d1dad5] bg-[#f2f5f3] px-3 py-2 text-[13px] font-semibold text-[#111a16] transition-colors hover:bg-[#e8eeea] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc] dark:hover:bg-slate-800"
                   >
                     <Upload className="h-4 w-4" />
                     <span>Import JSON</span>
@@ -366,6 +571,167 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     onChange={handleImportFile}
                     className="hidden"
                   />
+                </div>
+
+                {/* Option B: Collapsible Direct Google Drive Sync (Optional) */}
+                <div className="mt-3 overflow-hidden rounded-lg border border-[#d1dad5] bg-[#f2f5f3] dark:border-[#334155] dark:bg-[#0f172a]">
+                  <button
+                    type="button"
+                    onClick={() => setDriveSyncExpanded((prev) => !prev)}
+                    className="flex min-h-[42px] w-full items-center justify-between gap-2 px-3 py-2 text-left text-[13px] font-bold text-[#111a16] transition-colors hover:bg-[#e8eeea] dark:text-[#f8fafc] dark:hover:bg-slate-800/70"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      {driveSyncExpanded ? (
+                        <ChevronDown className="h-4 w-4 text-[#42524a] dark:text-[#94a3b8]" />
+                      ) : (
+                        <ChevronRight className="h-4 w-4 text-[#42524a] dark:text-[#94a3b8]" />
+                      )}
+                      <Cloud className="h-4 w-4 text-[#2e6c4a] dark:text-[#80ad95]" />
+                      <span>Direct Google Drive Sync (Optional)</span>
+                    </span>
+                    {driveConnected && (
+                      <span className="rounded bg-[#80ad95] px-1.5 py-0.5 text-[11px] font-bold text-[#0c1d14]">
+                        Connected
+                      </span>
+                    )}
+                  </button>
+
+                  {driveSyncExpanded && (
+                    <div className="space-y-2.5 border-t border-[#d1dad5] bg-white p-3 dark:border-[#334155] dark:bg-[#1e293b]">
+                      <div>
+                        <label
+                          htmlFor="gdrive-client-id"
+                          className="block text-[12px] font-bold text-[#42524a] dark:text-[#94a3b8]"
+                        >
+                          Google OAuth Client ID
+                        </label>
+                        <div className="mt-1 flex items-center gap-1.5">
+                          <input
+                            id="gdrive-client-id"
+                            type="text"
+                            value={driveClientId}
+                            onChange={(e) => handleDriveClientIdChange(e.target.value)}
+                            placeholder="1234567890-abc...apps.googleusercontent.com"
+                            autoComplete="off"
+                            spellCheck={false}
+                            className="min-h-[38px] min-w-0 flex-1 rounded-lg border border-[#d1dad5] bg-[#f2f5f3] px-2.5 text-[13px] text-[#111a16] placeholder:text-[#42524a]/60 focus:border-[#80ad95] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#80ad95] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc]"
+                          />
+                          {driveConnected ? (
+                            <button
+                              type="button"
+                              onClick={handleDriveDisconnect}
+                              className="min-h-[38px] shrink-0 rounded-lg border border-[#d1dad5] bg-[#f2f5f3] px-2.5 text-[12px] font-bold text-[#42524a] hover:border-red-400 hover:text-[#dc2626] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#94a3b8]"
+                            >
+                              Sign Out
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={driveBusy !== null || !driveClientId.trim()}
+                              onClick={() => {
+                                void handleDriveConnect();
+                              }}
+                              className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-lg border border-[#80ad95] bg-[#80ad95]/15 px-2.5 text-[12px] font-bold text-[#2e6c4a] hover:bg-[#80ad95] hover:text-[#0c1d14] disabled:opacity-45 dark:text-[#80ad95]"
+                            >
+                              {driveBusy === 'connect' && (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              )}
+                              <span>Connect</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <button
+                          type="button"
+                          disabled={driveBusy !== null}
+                          onClick={() => {
+                            void handleDriveBackup();
+                          }}
+                          className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-[#80ad95] px-3 py-2 text-[13px] font-bold text-[#0c1d14] transition-colors hover:bg-[#6d9b83] disabled:opacity-50"
+                        >
+                          {driveBusy === 'backup' ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <CloudUpload className="h-4 w-4" />
+                          )}
+                          <span>Back Up to Google Drive</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={driveBusy !== null}
+                          onClick={() => {
+                            void handleDriveRestoreCheck();
+                          }}
+                          className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-[#d1dad5] bg-[#f2f5f3] px-3 py-2 text-[13px] font-semibold text-[#111a16] transition-colors hover:border-[#80ad95] hover:bg-[#e8eeea] disabled:opacity-50 dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc] dark:hover:bg-slate-800"
+                        >
+                          {driveBusy === 'restore-check' ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <CloudDownload className="h-4 w-4" />
+                          )}
+                          <span>Restore from Google Drive</span>
+                        </button>
+                      </div>
+
+                      {pendingDriveRestore && (
+                        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-[13px]">
+                          <div className="flex items-start gap-2">
+                            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#b45309] dark:text-amber-300" />
+                            <div className="min-w-0 flex-1">
+                              <p className="font-bold text-[#111a16] dark:text-[#f8fafc]">
+                                Replace local data with Drive backup?
+                              </p>
+                              <p className="mt-0.5 text-[12px] text-[#42524a] dark:text-[#94a3b8]">
+                                File: <strong className="text-[#111a16] dark:text-white">{pendingDriveRestore.meta.name}</strong>
+                                <br />
+                                Modified:{' '}
+                                <strong className="font-mono-tabular text-[#111a16] dark:text-white">
+                                  {formatBackupDateTime(pendingDriveRestore.meta.modifiedTime)}
+                                </strong>
+                              </p>
+                              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={driveBusy === 'restore-apply'}
+                                  onClick={() => {
+                                    void handleDriveRestoreConfirm();
+                                  }}
+                                  className="inline-flex min-h-[34px] items-center gap-1 rounded-md bg-[#80ad95] px-3 text-[12px] font-bold text-[#0c1d14] hover:bg-[#6d9b83] disabled:opacity-50"
+                                >
+                                  {driveBusy === 'restore-apply' && (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  )}
+                                  <span>Restore Now</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={driveBusy === 'restore-apply'}
+                                  onClick={() => setPendingDriveRestore(null)}
+                                  className="min-h-[34px] rounded-md border border-[#d1dad5] bg-white px-2.5 text-[12px] font-semibold text-[#42524a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#94a3b8]"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {driveError && (
+                        <p className="rounded-lg bg-red-500/15 px-2.5 py-2 text-[12px] font-semibold text-[#b91c1c] dark:text-red-300">
+                          {driveError}
+                        </p>
+                      )}
+
+                      <p className="text-[12px] leading-snug text-[#42524a] dark:text-[#94a3b8]">
+                        Uses scoped <code className="font-mono-tabular">drive.file</code> access to sync{' '}
+                        <code className="font-mono-tabular">{GDRIVE_BACKUP_FILENAME}</code> created by this same OAuth Client ID. For Share Sheet backups, use <strong>Import JSON</strong>.
+                      </p>
+                    </div>
+                  )}
                 </div>
 
                 {hasPreV8Backup && (

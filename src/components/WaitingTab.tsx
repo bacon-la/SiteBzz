@@ -187,33 +187,22 @@ export const WaitingTab: React.FC<WaitingTabProps> = ({
             : 'bg-[#f2f5f3] text-[#42524a] dark:bg-[#0f172a] dark:text-[#94a3b8]';
 
         return (
-          <div key={task.id} className="px-2.5 py-2">
+          <div key={task.id} className="px-2 py-2">
             <div className="flex items-start gap-1.5">
-              {/* Left Edge: Compact Up/Down Reorder */}
-              <div className="flex shrink-0 flex-col gap-0.5 pt-1">
-                <button
-                  type="button"
-                  disabled={idx === 0}
-                  onClick={() =>
-                    reorderTaskInTab('waiting', task.id, 'up', visibleTaskIds)
-                  }
-                  aria-label={`Move "${task.title}" up`}
-                  className="flex h-5 w-6 items-center justify-center rounded border border-[#d1dad5] bg-[#f2f5f3] text-[#42524a] hover:border-[#80ad95] hover:text-[#111a16] disabled:opacity-25 dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#94a3b8]"
-                >
-                  <ArrowUp className="h-3 w-3" />
-                </button>
-                <button
-                  type="button"
-                  disabled={idx === waitingEntries.length - 1}
-                  onClick={() =>
-                    reorderTaskInTab('waiting', task.id, 'down', visibleTaskIds)
-                  }
-                  aria-label={`Move "${task.title}" down`}
-                  className="flex h-5 w-6 items-center justify-center rounded border border-[#d1dad5] bg-[#f2f5f3] text-[#42524a] hover:border-[#80ad95] hover:text-[#111a16] disabled:opacity-25 dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#94a3b8]"
-                >
-                  <ArrowDown className="h-3 w-3" />
-                </button>
-              </div>
+              {/* Left Edge: 40x40 Check-Circle Completion Target */}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  completeTask(task.id);
+                }}
+                aria-label={`Complete "${task.title}"`}
+                className="group/chk flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full transition-colors hover:bg-[#80ad95]/15 active:scale-95"
+              >
+                <span className="flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#80ad95] bg-white text-transparent transition-colors group-hover/chk:bg-[#80ad95] group-hover/chk:text-[#0c1d14] dark:bg-[#0f172a]">
+                  <Check className="h-3.5 w-3.5 stroke-[3]" />
+                </span>
+              </button>
 
               {/* Center Content */}
               <div className="min-w-0 flex-1">
@@ -336,22 +325,41 @@ export const WaitingTab: React.FC<WaitingTabProps> = ({
                           currentDraft !== undefined ? currentDraft : undefined
                         );
                       }}
-                      className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-[#d1dad5] bg-[#f2f5f3] px-2.5 text-[12px] font-bold text-[#111a16] transition-colors hover:border-[#80ad95] hover:text-[#2e6c4a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc] dark:hover:text-[#80ad95]"
+                      className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-[#d1dad5] bg-[#f2f5f3] px-2.5 text-[12px] font-bold text-[#111a16] transition-colors hover:border-[#80ad95] hover:text-[#2e6c4a] dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#f8fafc] dark:hover:text-[#80ad95]"
                     >
                       <UserCheck className="h-3.5 w-3.5" />
                       <span>My Turn</span>
                     </button>
-
-                    <button
-                      type="button"
-                      onClick={() => completeTask(task.id)}
-                      className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-[#80ad95] px-2.5 text-[12px] font-bold text-[#0c1d14] transition-colors hover:bg-[#6d9b83]"
-                    >
-                      <Check className="h-3.5 w-3.5 stroke-[2.75]" />
-                      <span>Done</span>
-                    </button>
                   </div>
                 </div>
+              </div>
+
+              {/* Right Edge: Stacked Up/Down Reorder Controls */}
+              <div className="flex min-w-[40px] shrink-0 flex-col gap-0.5 pt-0.5">
+                <button
+                  type="button"
+                  disabled={idx === 0}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    reorderTaskInTab('waiting', task.id, 'up', visibleTaskIds);
+                  }}
+                  aria-label={`Move "${task.title}" up`}
+                  className="flex h-[22px] w-10 items-center justify-center rounded border border-[#d1dad5] bg-[#f2f5f3] text-[#42524a] transition-colors hover:border-[#80ad95] hover:text-[#111a16] disabled:opacity-25 dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#94a3b8] dark:hover:text-white"
+                >
+                  <ArrowUp className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={idx === waitingEntries.length - 1}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    reorderTaskInTab('waiting', task.id, 'down', visibleTaskIds);
+                  }}
+                  aria-label={`Move "${task.title}" down`}
+                  className="flex h-[22px] w-10 items-center justify-center rounded border border-[#d1dad5] bg-[#f2f5f3] text-[#42524a] transition-colors hover:border-[#80ad95] hover:text-[#111a16] disabled:opacity-25 dark:border-[#334155] dark:bg-[#0f172a] dark:text-[#94a3b8] dark:hover:text-white"
+                >
+                  <ArrowDown className="h-3.5 w-3.5" />
+                </button>
               </div>
             </div>
           </div>
